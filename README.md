@@ -1,39 +1,70 @@
 # Ajay 925 online shop
 
-The customer shop, the shop manager and the server, in one Docker container. It needs no other packages.
+The customer shop, the shop manager and the server. It needs no other packages.
 
-## 1. Put it on the Google Cloud VM
+## 1. Put it on the server that runs the ERP
 
-Copy this folder to the VM, then:
+The shop is a separate app: its own folder, container, database and address. It cannot reach the ERP's database, and each of the two keeps running when the other is stopped.
+
+1. In GoDaddy, open the DNS page of ajayjewellers.in and add an **A record**: name `925`, value = the same IP address that `erp` has. If `925` is already there with another value, change it. Leave the nameservers as they are.
+2. On the server:
 
 ```
-cd ajay925-shop
-cp .env.example .env
-nano .env                  # fill in SITE_URL and MANAGER_PHONES first
-docker compose up -d --build
-curl http://127.0.0.1:8925/health
+cd ~
+git clone https://github.com/AKSoniWorld/Ajay925-Ecommerce.git ajay925
+cd ajay925
+bash deploy/install.sh check     # only looks and reports
+bash deploy/install.sh           # installs
 ```
 
-The last line should answer `{"ok":true,...}`. It uses port 8925 on the VM only, so it does not touch the ERP.
+It asks for the shop manager's mobile number. Use one that is not shown on the website, because anyone who knows it can use up its sign-in codes for the day.
 
-## 2. Connect the web address
+In the ERP it changes one thing: it adds the shop's address to the ERP's `docker/Caddyfile`. The new text is tested first, a copy of the old file is kept in `deploy/saved/`, and the old file is put back if the ERP stops answering.
 
-1. In GoDaddy, open the DNS page of ajayjewellers.in and add an **A record**: name `@`, value = the VM's public IP address. Add the same for `www` if you want it.
-2. Send that address to the shop, in whichever web server already serves the ERP.
+3. Open `https://925.ajayjewellers.in/manager` and sign in. Until SMS is set up, read the code on the server: `docker compose logs shop | grep code`
+
+Later:
+
+| To do this | Run this in the `ajay925` folder |
+|---|---|
+| Update the shop | `git pull && docker compose up -d --build` |
+| Read the log | `docker compose logs --tail 50 shop` |
+| Use a change in `.env` | `docker compose up -d` |
+| Repair the address, for example after an ERP update | `bash deploy/install.sh` |
+| Stop the shop, keep its data | `docker compose down` |
+
+Never add `-v` to `docker compose down`: it deletes the orders.
+
+To take the shop's address out of the ERP again, delete the lines from `# ajay925 shop: begin` to `# ajay925 shop: end` in the ERP's `docker/Caddyfile`, then run `docker restart` with the name of the ERP's Caddy container.
+
+## 2. Backups
+
+The shop copies its database every day and keeps 14 copies, but on the same disk. Once a week, also take a copy to another computer:
+
+```
+docker compose cp shop:/data/backup ./copy
+docker compose cp shop:/data/uploads ./copy/uploads
+```
+
+Then download the `copy` folder and delete it from the server. It holds customers' names, phone numbers and addresses, so keep it private.
+
+## Another web server
+
+If the web ports are held by Caddy or Nginx **outside** Docker, do not use the installer. Run `cp .env.example .env`, fill it in, run `docker compose up -d --build`, and send the address to port 8925.
 
 Caddy:
 
 ```
-ajayjewellers.in {
+925.ajayjewellers.in {
   reverse_proxy 127.0.0.1:8925
 }
 ```
 
-Nginx (then run `sudo certbot --nginx -d ajayjewellers.in` for https):
+Nginx (then run `sudo certbot --nginx -d 925.ajayjewellers.in` for https):
 
 ```
 server {
-  server_name ajayjewellers.in;
+  server_name 925.ajayjewellers.in;
   client_max_body_size 5m;
   location / {
     proxy_pass http://127.0.0.1:8925;
@@ -43,17 +74,15 @@ server {
 }
 ```
 
-If the ERP's web server runs inside Docker, `127.0.0.1` there means that container. Put both on one Docker network and use `http://shop:8925`.
-
 ## 3. Connect the accounts
 
 | Account | What to put in `.env` | What to enter on their site |
 |---|---|---|
-| Razorpay | Key ID, key secret, webhook secret | Webhook `https://ajayjewellers.in/api/hook/razorpay`, events `payment.authorized`, `payment.captured`, `order.paid` |
+| Razorpay | Key ID, key secret, webhook secret | Webhook `https://925.ajayjewellers.in/api/hook/razorpay`, events `payment.authorized`, `payment.captured`, `order.paid` |
 | MSG91 | Auth key, OTP template ID | An OTP template approved on DLT |
-| Shiprocket | API user, pickup nickname, PIN code, webhook key | Webhook `https://ajayjewellers.in/api/hook/courier`, with the same key as token |
+| Shiprocket | API user, pickup nickname, PIN code, webhook key | Webhook `https://925.ajayjewellers.in/api/hook/courier`, with the same key as token |
 
-After changing `.env`, run `docker compose up -d`. The log shows what is on: `docker compose logs shop`.
+Put a value that has `$` or `#` in it between single quotes: `'pa$word'`. After changing `.env`, run `docker compose up -d`. The log shows what is on: `docker compose logs shop`.
 
 - Without Razorpay keys, the shop takes cash on delivery only.
 - Without MSG91, nobody can sign in. For your own testing, set `SMS_MODE=log` and read the code with `docker compose logs shop`. Remove it before you open.
@@ -61,7 +90,7 @@ After changing `.env`, run `docker compose up -d`. The log shows what is on: `do
 
 ## 4. Fill the shop
 
-Open `https://ajayjewellers.in/manager` and sign in with a manager number.
+Open `https://925.ajayjewellers.in/manager` and sign in with a manager number.
 
 1. **Shop details**: phone, email, GSTIN, full address, grievance officer. Also choose the **shop colours** here: Soft light (the usual one), White and black, White black and blush, or one of five deeper sets.
 2. **Pieces and stock**: 35 sample pieces are there, hidden. For each one you sell, add your own photo, price and stock, then tick "Show on the shop". Tick "Good for" (work, every day, party, festive) so it also appears under the four looks on the home page. Use square photos on one plain background, the same for every piece. The sample pictures are computer drawings, not your stock, so do not sell from them.

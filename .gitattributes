@@ -1,0 +1,5 @@
+# Files reach the Linux server with Linux line endings, also when they were saved on Windows
+* text=auto eol=lf
+*.webp binary
+*.png binary
+*.jpg binary

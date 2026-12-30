@@ -3,4 +3,6 @@ data
 test
 tools
 preview
+deploy
+copy
 .git

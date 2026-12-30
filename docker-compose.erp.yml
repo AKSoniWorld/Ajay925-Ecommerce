@@ -1,0 +1,26 @@
+# Added on a server where the ERP's web server (Caddy in Docker) already holds the web ports.
+# deploy/install.sh turns this file on by writing COMPOSE_FILE and ERP_NETWORK into .env.
+#
+# Caddy can only reach containers on the ERP's network, and the ERP's database is on that network too.
+# So the shop stays off it. This small door is on both networks and only passes visitors to the shop.
+services:
+  door:
+    build: .
+    command: ["node", "server/door.js"]
+    restart: unless-stopped
+    depends_on: [shop]
+    networks:
+      default:
+      erp:
+        aliases: [ajay925]
+    tmpfs: [/data]
+    mem_limit: 96m
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+networks:
+  erp:
+    external: true
+    name: ${ERP_NETWORK:-ajay-erp_default}

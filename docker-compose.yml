@@ -7,8 +7,18 @@ services:
     environment:
       TRUST_PROXY: "1"
     ports:
-      - "127.0.0.1:8925:8925"   # only this computer; Nginx or Caddy brings visitors in over https
+      - "127.0.0.1:8925:8925"   # only this computer; the web server in front brings visitors in over https
     volumes:
       - shopdata:/data
+    networks:
+      default:
+        aliases: [ajay925-shop]
+    # The ERP shares this computer: the shop can never take all of its memory or fill its disk with logs
+    mem_limit: 384m
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
 volumes:
   shopdata:

@@ -91,13 +91,13 @@ const file = (q, r, path, fresh) => { let b, s; try { s = statSync(path); if (!s
 
 export const server = http.createServer(async (q, r) => {
   try {
-    const url = new URL(q.url, 'http://x'); let path; try { path = decodeURIComponent(url.pathname); } catch { throw new Bad('Bad address.'); }
+    let path; try { path = decodeURIComponent(new URL(q.url, 'http://x').pathname); } catch { throw new Bad('Bad address.'); }
     if (path === '/health') return send(q, r, 200, { ok: true, products: db.products().length });
     const hook = path.match(/^\/api\/hook\/(razorpay|courier)$/); if (hook && q.method === 'POST') { await hooks[hook[1]](q, (await read(q, 1e6)).toString()); return send(q, r, 200, { ok: true }); }
     if (path.startsWith('/api/')) {
       let k = q.method + ' ' + path.slice(5); const pin = k.match(/^GET pin\/([1-9]\d{5})$/); if (pin) k = 'GET pin'; const f = Object.hasOwn(api, k) && api[k]; if (!f) throw new Bad('Not found.', 404);
       const u = who(q), c = { ...u, q, ip: ip(q), pin: pin?.[1], b: {}, user() { if (!u.me) throw new Bad('Please verify your phone number.', 401, { signin: true }); return u.me; } };
-      if (q.method === 'POST') { const from = q.headers.origin; if (!/^application\/json/.test(q.headers['content-type'] || '') || from && new URL(from).host !== q.headers.host) throw new Bad('Not allowed.', 403); }
+      if (q.method === 'POST') { const from = q.headers.origin; if (!/^application\/json/.test(q.headers['content-type'] || '') || from && URL.parse(from)?.host !== q.headers.host) throw new Bad('Not allowed.', 403); }
       if (path.startsWith('/api/admin/') && !u.admin) throw new Bad('Please sign in again with the shop’s number.', 403);
       if (q.method === 'POST') { try { c.b = JSON.parse((await read(q, path === '/api/admin/photo' ? 4e6 : 6e4)).toString() || '{}'); } catch (e) { throw e instanceof Bad ? e : new Bad('Bad request.'); } if (!c.b || typeof c.b !== 'object') throw new Bad('Bad request.'); }
       return send(q, r, 200, await f(c), undefined, c.head);
@@ -117,7 +117,7 @@ export const server = http.createServer(async (q, r) => {
     send(q, r, code, { error: code === 500 ? 'Something went wrong. Please try again.' : e.message, ...(e.extra || {}) });
   }
 });
-server.requestTimeout = 3e4;
+server.requestTimeout = 3e4; server.keepAliveTimeout = 125e3; // longer than Caddy keeps a connection (2 minutes), so an order is never sent into one that is just closing
 const tick = () => { try { const n = shop.expire(); if (n) console.log(n, 'unpaid order(s) released'); db.clean(); db.backup(); } catch (e) { console.error('Housekeeping', e); } };
 const timer = setInterval(tick, 6e4); timer.unref(); tick();
 server.listen(cfg.port, () => console.log(`Ajay 925 is running at ${cfg.site} (port ${cfg.port}). Online payment: ${ONLINE ? 'on' : 'off'}. SMS: ${cfg.sms}. Courier: ${cfg.courier ? 'on' : 'off'}. Managers: ${cfg.managers.length}.`));

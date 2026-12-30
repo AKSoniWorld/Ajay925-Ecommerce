@@ -2,3 +2,6 @@
 data/
 preview/
 node_modules/
+deploy/saved/
+copy/
+*.db
