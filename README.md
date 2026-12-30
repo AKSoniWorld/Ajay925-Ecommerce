@@ -17,17 +17,19 @@ bash deploy/install.sh check     # only looks and reports
 bash deploy/install.sh           # installs
 ```
 
-It asks for the shop manager's mobile number. Use one that is not shown on the website, because anyone who knows it can use up its sign-in codes for the day.
+At the end it shows the user ID and password for the shop manager. Write them down.
 
 In the ERP it changes one thing: it adds the shop's address to the ERP's `docker/Caddyfile`. The new text is tested first, a copy of the old file is kept in `deploy/saved/`, and the old file is put back if the ERP stops answering.
 
-3. Open `https://925.ajayjewellers.in/manager` and sign in. Until SMS is set up, read the code on the server: `docker compose logs shop | grep code`
+3. Open `https://925.ajayjewellers.in/manager` and sign in with them. Customers sign in with an SMS code. Until SMS is set up, you can read a customer's code on the server: `docker compose logs shop | grep code`
 
 Later:
 
 | To do this | Run this in the `ajay925` folder |
 |---|---|
 | Update the shop | `git pull && docker compose up -d --build` |
+| Make a new manager password | `bash deploy/manager-login.sh` |
+| Manager signs in by SMS code instead | `bash deploy/manager-login.sh off` |
 | Read the log | `docker compose logs --tail 50 shop` |
 | Use a change in `.env` | `docker compose up -d` |
 | Repair the address, for example after an ERP update | `bash deploy/install.sh` |
@@ -85,12 +87,12 @@ server {
 Put a value that has `$` or `#` in it between single quotes: `'pa$word'`. After changing `.env`, run `docker compose up -d`. The log shows what is on: `docker compose logs shop`.
 
 - Without Razorpay keys, the shop takes cash on delivery only.
-- Without MSG91, nobody can sign in. For your own testing, set `SMS_MODE=log` and read the code with `docker compose logs shop`. Remove it before you open.
+- Without MSG91, customers cannot sign in or order. For your own testing, set `SMS_MODE=log` and read the code with `docker compose logs shop`. Remove it before you open.
 - Without Shiprocket, type tracking numbers in by hand.
 
 ## 4. Fill the shop
 
-Open `https://925.ajayjewellers.in/manager` and sign in with a manager number.
+Open `https://925.ajayjewellers.in/manager` and sign in with the user ID and password.
 
 1. **Shop details**: phone, email, GSTIN, full address, grievance officer. Also choose the **shop colours** here: Soft light (the usual one), White and black, White black and blush, or one of five deeper sets.
 2. **Pieces and stock**: 35 sample pieces are there, hidden. For each one you sell, add your own photo, price and stock, then tick "Show on the shop". Tick "Good for" (work, every day, party, festive) so it also appears under the four looks on the home page. Use square photos on one plain background, the same for every piece. The sample pictures are computer drawings, not your stock, so do not sell from them.

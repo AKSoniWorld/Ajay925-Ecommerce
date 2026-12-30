@@ -28,7 +28,7 @@ export async function start({ api, href, routeOf, go: move, root = '', demo = fa
     const box = document.createElement('div'); box.innerHTML = render(c); if (fresh === true) app.replaceChildren(...box.childNodes); else morph(app, Object.assign(box, { id: 'app' })); document.title = meta(c).title; document.documentElement.dataset.look = c.s.theme || 'light'; turner();
     app.querySelectorAll('.cats [aria-current]').forEach(e => { const p = e.parentElement; if (e.offsetLeft + e.offsetWidth > p.scrollLeft + p.clientWidth || e.offsetLeft < p.scrollLeft) p.scrollLeft = e.offsetLeft - 60; });
   };
-  const reload = async () => { const d = await api('GET', 'shop'); c.products = d.products; c.s = d.settings; c.me = d.me; c.admin = d.admin; c.bag = c.bag.filter(b => c.products.some(p => p.slug === b.slug)); keep(); };
+  const reload = async () => { const d = await api('GET', 'shop'); c.products = d.products; c.s = d.settings; c.me = d.me; c.admin = d.admin; c.pw = d.pw; c.bag = c.bag.filter(b => c.products.some(p => p.slug === b.slug)); keep(); };
   const enter = async first => {
     if (last) place[last] = scrollY; c.route = routeOf(); const u = c.ui; u.err = null; u.sheet = ''; u.size = ''; u.pinmsg = ''; u.terr = ''; if (c.route !== 'done') u.order = null; if (c.route !== 'track') u.tracked = null;
     if (c.route.startsWith('manager')) { mgr ||= (await import('./manager.js')).default({ api, c, paint, say, reload }); c.manager = mgr.view; await mgr.enter(); }
@@ -78,7 +78,7 @@ export async function start({ api, href, routeOf, go: move, root = '', demo = fa
     pickadd(d) { const n = c.products.find(x => x.slug === d.slug).name; if (change(d.slug, c.ui.pick, 1)) { does.shutsheet(); say(`${n} is in your bag.`, 1); } },
     async look(d, b) { await api('POST', 'admin/settings', { theme: d.k }); await reload(); if (document.startViewTransition && !calm.matches) document.startViewTransition(paint); else paint(); say(b.title); },
     word(d) { c.ui.q = d.w; paint(); },
-    async logout() { await api('POST', 'logout'); c.me = ''; c.admin = false; c.ui.orders = null; paint(); },
+    async logout() { await api('POST', 'logout'); c.me = ''; if (!c.pw) c.admin = false; c.ui.orders = null; paint(); },
     async place() {
       const u = c.ui, a = checkAddress(u.f), q = quote(c.bag, c.products, c.s), how = u.pay === 'cod' || !c.s.online ? 'cod' : 'online'; u.e = a.errors; u.err = null;
       if (!a.ok) return fail({ message: 'Please check the address.', fields: a.errors });

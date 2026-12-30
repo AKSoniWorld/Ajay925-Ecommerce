@@ -3,6 +3,8 @@ const e = process.env, on = (...k) => k.every(x => e[x]);
 export const cfg = {
   port: +e.PORT || 8925, site: (e.SITE_URL || 'http://localhost:8925').replace(/\/$/, ''), data: e.DATA_DIR || './data', proxy: e.TRUST_PROXY === '1', samples: e.SAMPLE_CATALOGUE === 'show',
   managers: (e.MANAGER_PHONES || '').split(',').map(s => s.trim()).filter(Boolean),
+  // With a password of 10 letters or more, the shop manager signs in with it, and phone numbers no longer open the manager
+  manager: { user: (e.MANAGER_USER || 'admin').trim().toLowerCase(), pass: e.MANAGER_PASSWORD || '', on: (e.MANAGER_PASSWORD || '').length >= 10 },
   sms: on('MSG91_AUTHKEY', 'MSG91_OTP_TEMPLATE') ? 'msg91' : e.SMS_MODE === 'log' ? 'log' : 'off',
   msg91: { url: e.MSG91_URL || 'https://control.msg91.com/api/v5', key: e.MSG91_AUTHKEY, otp: e.MSG91_OTP_TEMPLATE, placed: e.MSG91_FLOW_PLACED, shipped: e.MSG91_FLOW_SHIPPED },
   online: on('RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET', 'RAZORPAY_WEBHOOK_SECRET'),

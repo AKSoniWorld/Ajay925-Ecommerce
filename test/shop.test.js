@@ -5,6 +5,8 @@ import http from 'node:http';
 import { createHmac } from 'node:crypto';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { spawn } from 'node:child_process';
 const hmac = (k, t) => createHmac('sha256', k).update(t).digest('hex'), sms = {}, texts = [], pays = {}, ship = { orders: [], awb: true, down: false }; let rzN = 0, captures = 0;
 const fake = http.createServer(async (q, r) => {
   let raw = ''; for await (const d of q) raw += d; const b = raw ? JSON.parse(raw) : {}, u = new URL(q.url, 'http://x'), p = u.pathname, out = (d, c = 200) => { r.writeHead(c, { 'content-type': 'application/json' }); r.end(JSON.stringify(d)); };
@@ -78,3 +80,19 @@ test('pages and private files', async () => {
 });
 test('odd requests are refused, not errors; connections outlive the web server in front', async () => { assert.equal((await req('POST', 'otp', {}, '', { origin: 'null' })).s, 403); const s = await new Promise((k, no) => http.get({ port: 8955, path: '//' }, r => { r.resume(); k(r.statusCode); }).on('error', no)); assert.equal(s, 400); assert.ok(S.keepAliveTimeout > 12e4); });
 test('if the courier service is down, orders still go through', async () => { ship.down = true; const ck = await login('9100000003'), o = await buy(ck, 'star-station-anklet', { address: { pin: '560001' } }); ship.down = false; assert.equal(o.s, 200, o.d.error); });
+test('manager signs in with a user ID and password, separately from customers', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'a925pw-')), J = { 'content-type': 'application/json' }, at = 'http://127.0.0.1:8956/api/';
+  const run = async env => { const p = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server/index.js'], { env: { PATH: process.env.PATH, PORT: 8956, DATA_DIR: dir, SMS_MODE: 'log', TRUST_PROXY: '1', MANAGER_PHONES: '9000000009', ...env } }); p.log = ''; p.stdout.on('data', d => p.log += d); p.stderr.on('data', d => p.log += d); for (let i = 0; i < 100 && !/running/.test(p.log); i++) await new Promise(k => setTimeout(k, 50)); return p; };
+  const end = p => new Promise(k => { p.on('exit', k); p.kill(); }), post = async (u, b, ck = '', from = '1.1.1.1') => { const r = await fetch(at + u, { method: 'POST', headers: { ...J, cookie: ck, 'x-forwarded-for': from }, body: JSON.stringify(b) }); return { s: r.status, d: await r.json(), ck: r.headers.get('set-cookie') || '' }; }, all = async ck => (await fetch(at + 'admin/all', { headers: { cookie: ck } })).status;
+  let p = await run({ MANAGER_USER: 'Owner', MANAGER_PASSWORD: 'first-pass-1' });
+  try {
+    for (const [user, password] of [['owner', 'wrong-pass-1'], ['admin', 'first-pass-1'], ['owner', ''], ['', ''], [null, { a: 1 }]]) assert.equal((await post('manager', { user, password })).s, 400);
+    const ok = await post('manager', { user: ' OWNER ', password: 'first-pass-1' }); assert.equal(ok.s, 200); assert.match(ok.ck, /^m925=[\w-]{43}; Path=\/; HttpOnly; SameSite=Strict; Max-Age=43200/); const boss = ok.ck.split(';')[0]; assert.equal(await all(boss), 200); assert.equal(await all(boss.replace('m925', 's925')), 403); assert.equal(await all(''), 403);
+    assert.equal((await post('orders', {}, boss.replace('m925', 's925'))).s, 404); assert.equal((await fetch(at + 'orders', { headers: { cookie: boss.replace('m925', 's925') } })).status, 401, 'a manager key is not a customer');
+    await post('otp', { phone: '9000000009' }); const code = /9000000009: (\d{6})/.exec(p.log)[1], v = await post('verify', { phone: '9000000009', code }); assert.deepEqual(v.d, { me: '9000000009', admin: false }); const cust = v.ck.split(';')[0]; assert.equal(await all(cust), 403, 'the phone number no longer opens the manager'); assert.equal(await all(cust.replace('s925', 'm925')), 403); assert.equal(await all(cust + '; ' + boss), 200);
+    for (let i = 0; i < 10; i++) assert.equal((await post('manager', { user: 'owner', password: 'guess' + i }, '', '2.2.2.2')).s, 400); assert.equal((await post('manager', { user: 'owner', password: 'first-pass-1' }, '', '2.2.2.2')).s, 429); assert.equal((await post('manager', { user: 'owner', password: 'first-pass-1' }, '', '3.3.3.3')).s, 200, 'others are not locked out');
+    const two = (await post('manager', { user: 'owner', password: 'first-pass-1' }, '', '4.4.4.4')).ck.split(';')[0]; await post('manager/out', {}, two); assert.equal(await all(two), 403); assert.equal(await all(boss), 200); assert.ok(!p.log.includes('first-pass-1'));
+    await end(p); p = await run({ MANAGER_USER: 'owner', MANAGER_PASSWORD: 'second-pass-2' }); assert.equal(await all(boss), 403, 'a new password ends old sign-ins'); assert.equal((await fetch(at + 'orders', { headers: { cookie: cust } })).status, 200, 'customers stay signed in');
+    await end(p); p = await run({ MANAGER_PASSWORD: 'admin123' }); assert.match(p.log, /shorter than 10/); assert.equal((await post('manager', { user: 'admin', password: 'admin123' }, '', '5.5.5.5')).s, 404); assert.equal(await all(cust), 200, 'without a password the phone number opens the manager');
+  } finally { await end(p); }
+});

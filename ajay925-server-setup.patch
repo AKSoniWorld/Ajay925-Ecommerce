@@ -1,0 +1,373 @@
+diff --git a/.dockerignore b/.dockerignore
+index 8369ecf..5a45295 100644
+--- a/.dockerignore
++++ b/.dockerignore
+@@ -3,4 +3,6 @@ data
+ test
+ tools
+ preview
++deploy
++copy
+ .git
+diff --git a/.env.example b/.env.example
+index c6b019f..cb2a684 100644
+--- a/.env.example
++++ b/.env.example
+@@ -1,9 +1,11 @@
+ # Copy this file to .env and fill it in on the server. Never share .env or put it on GitHub.
++# A value with $ or # in it goes between single quotes: 'pa$word'
+ 
+ # The shop's web address, exactly as customers type it
+ SITE_URL=https://925.ajayjewellers.in
+ 
+-# Who may open the shop manager at /manager (10-digit numbers, comma between them)
++# Who may open the shop manager at /manager (10-digit numbers, comma between them).
++# Better a number that is not shown on the website
+ MANAGER_PHONES=
+ 
+ # Razorpay: Account & Settings > API Keys. Start with test keys (rzp_test_...)
+diff --git a/.gitattributes b/.gitattributes
+new file mode 100644
+index 0000000..c4a6b4a
+--- /dev/null
++++ b/.gitattributes
+@@ -0,0 +1,5 @@
++# Files reach the Linux server with Linux line endings, also when they were saved on Windows
++* text=auto eol=lf
++*.webp binary
++*.png binary
++*.jpg binary
+diff --git a/.gitignore b/.gitignore
+index ca568c9..47d8905 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -2,3 +2,6 @@
+ data/
+ preview/
+ node_modules/
++deploy/saved/
++copy/
++*.db
+diff --git a/README.md b/README.md
+index 5006078..6539b12 100644
+--- a/README.md
++++ b/README.md
+@@ -1,39 +1,70 @@
+ # Ajay 925 online shop
+ 
+-The customer shop, the shop manager and the server, in one Docker container. It needs no other packages.
++The customer shop, the shop manager and the server. It needs no other packages.
+ 
+-## 1. Put it on the Google Cloud VM
++## 1. Put it on the server that runs the ERP
+ 
+-Copy this folder to the VM, then:
++The shop is a separate app: its own folder, container, database and address. It cannot reach the ERP's database, and each of the two keeps running when the other is stopped.
++
++1. In GoDaddy, open the DNS page of ajayjewellers.in and add an **A record**: name `925`, value = the same IP address that `erp` has. If `925` is already there with another value, change it. Leave the nameservers as they are.
++2. On the server:
++
++```
++cd ~
++git clone https://github.com/AKSoniWorld/Ajay925-Ecommerce.git ajay925
++cd ajay925
++bash deploy/install.sh check     # only looks and reports
++bash deploy/install.sh           # installs
++```
++
++It asks for the shop manager's mobile number. Use one that is not shown on the website, because anyone who knows it can use up its sign-in codes for the day.
++
++In the ERP it changes one thing: it adds the shop's address to the ERP's `docker/Caddyfile`. The new text is tested first, a copy of the old file is kept in `deploy/saved/`, and the old file is put back if the ERP stops answering.
++
++3. Open `https://925.ajayjewellers.in/manager` and sign in. Until SMS is set up, read the code on the server: `docker compose logs shop | grep code`
++
++Later:
++
++| To do this | Run this in the `ajay925` folder |
++|---|---|
++| Update the shop | `git pull && docker compose up -d --build` |
++| Read the log | `docker compose logs --tail 50 shop` |
++| Use a change in `.env` | `docker compose up -d` |
++| Repair the address, for example after an ERP update | `bash deploy/install.sh` |
++| Stop the shop, keep its data | `docker compose down` |
++
++Never add `-v` to `docker compose down`: it deletes the orders.
++
++To take the shop's address out of the ERP again, delete the lines from `# ajay925 shop: begin` to `# ajay925 shop: end` in the ERP's `docker/Caddyfile`, then run `docker restart` with the name of the ERP's Caddy container.
++
++## 2. Backups
++
++The shop copies its database every day and keeps 14 copies, but on the same disk. Once a week, also take a copy to another computer:
+ 
+ ```
+-cd ajay925-shop
+-cp .env.example .env
+-nano .env                  # fill in SITE_URL and MANAGER_PHONES first
+-docker compose up -d --build
+-curl http://127.0.0.1:8925/health
++docker compose cp shop:/data/backup ./copy
++docker compose cp shop:/data/uploads ./copy/uploads
+ ```
+ 
+-The last line should answer `{"ok":true,...}`. It uses port 8925 on the VM only, so it does not touch the ERP.
++Then download the `copy` folder and delete it from the server. It holds customers' names, phone numbers and addresses, so keep it private.
+ 
+-## 2. Connect the web address
++## Another web server
+ 
+-1. In GoDaddy, open the DNS page of ajayjewellers.in and add an **A record**: name `@`, value = the VM's public IP address. Add the same for `www` if you want it.
+-2. Send that address to the shop, in whichever web server already serves the ERP.
++If the web ports are held by Caddy or Nginx **outside** Docker, do not use the installer. Run `cp .env.example .env`, fill it in, run `docker compose up -d --build`, and send the address to port 8925.
+ 
+ Caddy:
+ 
+ ```
+-ajayjewellers.in {
++925.ajayjewellers.in {
+   reverse_proxy 127.0.0.1:8925
+ }
+ ```
+ 
+-Nginx (then run `sudo certbot --nginx -d ajayjewellers.in` for https):
++Nginx (then run `sudo certbot --nginx -d 925.ajayjewellers.in` for https):
+ 
+ ```
+ server {
+-  server_name ajayjewellers.in;
++  server_name 925.ajayjewellers.in;
+   client_max_body_size 5m;
+   location / {
+     proxy_pass http://127.0.0.1:8925;
+@@ -43,17 +74,15 @@ server {
+ }
+ ```
+ 
+-If the ERP's web server runs inside Docker, `127.0.0.1` there means that container. Put both on one Docker network and use `http://shop:8925`.
+-
+ ## 3. Connect the accounts
+ 
+ | Account | What to put in `.env` | What to enter on their site |
+ |---|---|---|
+-| Razorpay | Key ID, key secret, webhook secret | Webhook `https://ajayjewellers.in/api/hook/razorpay`, events `payment.authorized`, `payment.captured`, `order.paid` |
++| Razorpay | Key ID, key secret, webhook secret | Webhook `https://925.ajayjewellers.in/api/hook/razorpay`, events `payment.authorized`, `payment.captured`, `order.paid` |
+ | MSG91 | Auth key, OTP template ID | An OTP template approved on DLT |
+-| Shiprocket | API user, pickup nickname, PIN code, webhook key | Webhook `https://ajayjewellers.in/api/hook/courier`, with the same key as token |
++| Shiprocket | API user, pickup nickname, PIN code, webhook key | Webhook `https://925.ajayjewellers.in/api/hook/courier`, with the same key as token |
+ 
+-After changing `.env`, run `docker compose up -d`. The log shows what is on: `docker compose logs shop`.
++Put a value that has `$` or `#` in it between single quotes: `'pa$word'`. After changing `.env`, run `docker compose up -d`. The log shows what is on: `docker compose logs shop`.
+ 
+ - Without Razorpay keys, the shop takes cash on delivery only.
+ - Without MSG91, nobody can sign in. For your own testing, set `SMS_MODE=log` and read the code with `docker compose logs shop`. Remove it before you open.
+@@ -61,7 +90,7 @@ After changing `.env`, run `docker compose up -d`. The log shows what is on: `do
+ 
+ ## 4. Fill the shop
+ 
+-Open `https://ajayjewellers.in/manager` and sign in with a manager number.
++Open `https://925.ajayjewellers.in/manager` and sign in with a manager number.
+ 
+ 1. **Shop details**: phone, email, GSTIN, full address, grievance officer. Also choose the **shop colours** here: Soft light (the usual one), White and black, White black and blush, or one of five deeper sets.
+ 2. **Pieces and stock**: 35 sample pieces are there, hidden. For each one you sell, add your own photo, price and stock, then tick "Show on the shop". Tick "Good for" (work, every day, party, festive) so it also appears under the four looks on the home page. Use square photos on one plain background, the same for every piece. The sample pictures are computer drawings, not your stock, so do not sell from them.
+diff --git a/deploy/install.sh b/deploy/install.sh
+new file mode 100644
+index 0000000..02b3da8
+--- /dev/null
++++ b/deploy/install.sh
+@@ -0,0 +1,89 @@
++#!/usr/bin/env bash
++# Puts the Ajay 925 shop on the server that already runs the ERP, as a separate app with its own data.
++#
++#   bash deploy/install.sh check     only looks and reports, changes nothing
++#   bash deploy/install.sh           installs, or repairs the connection. Safe to run again.
++#
++# In the ERP it changes one thing: it adds the shop's web address to the ERP's Caddyfile. The new text is tested before
++# it is used, a copy of the old file is kept in deploy/saved/, and the old file is put back if the ERP stops answering.
++set -euo pipefail
++cd "$(dirname "$0")/.."
++MODE=${1:-install}; case "$MODE" in check|install) ;; *) echo "Use: bash deploy/install.sh [check]"; exit 2;; esac
++ok()   { echo "  OK    $*"; }
++note() { echo "  NOTE  $*"; }
++stop() { echo "  STOP  $*" >&2; exit 1; }
++get()  { sed -n "s/^$1=//p" "$ENVF" | tail -1; }                                  # read one line of .env
++put()  { if grep -q "^$1=" .env; then sed -i "s|^$1=.*|$1=$2|" .env; else printf '%s=%s\n' "$1" "$2" >> .env; fi; }
++site() { curl -fsS -m 10 --resolve "$1:443:127.0.0.1" "https://$1/health" >/dev/null 2>&1; }
++
++echo "1. This server"
++command -v curl >/dev/null || stop "curl is missing. Run: sudo apt-get install -y curl"
++docker compose version >/dev/null 2>&1 || stop "Docker with the compose plugin is missing."
++docker info >/dev/null 2>&1 || stop "Docker does not answer this user. Run: sudo usermod -aG docker \$USER   then log out and in again."
++ok "Docker answers"
++mem=$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo); disk=$(df -Pm . | awk 'NR==2{print $4}')
++[ "$disk" -ge 1500 ] || stop "Only $disk MB of disk is free. The shop needs about 1500 MB."
++if [ "$mem" -ge 400 ]; then ok "$mem MB of memory and $disk MB of disk are free"; else note "Only $mem MB of memory is free. The shop needs about 150 MB, but the ERP may become slow."; fi
++
++echo "2. The ERP's web server"
++front=$(docker ps --filter publish=443 --format '{{.Names}}' | head -1)
++[ -n "$front" ] || stop "No container holds the web port 443. Is the ERP running? If the web server runs outside Docker, follow \"Another web server\" in README.md."
++docker exec "$front" caddy version >/dev/null 2>&1 || stop "Port 443 is held by \"$front\", which is not Caddy. Follow \"Another web server\" in README.md."
++net=$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{println $k}}{{end}}' "$front" | sed '/^$/d' | head -1)
++file=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/etc/caddy/Caddyfile"}}{{.Source}}{{end}}{{end}}' "$front")
++[ -n "$file" ] && [ -f "$file" ] || stop "Could not find the Caddyfile that \"$front\" uses."
++erp=$(docker exec "$front" printenv DOMAIN 2>/dev/null || true)
++ok "$front, network $net, settings in $file"
++erp_was=no; if [ -n "$erp" ]; then if site "$erp"; then erp_was=yes; ok "The ERP answers at https://$erp"; else note "The ERP does not answer at https://$erp/health"; fi; fi
++
++echo "3. The shop's web address"
++ENVF=.env; [ -f .env ] || ENVF=.env.example
++url=$(get SITE_URL); host=${url#https://}; host=${host%%/*}
++[[ "$url" == https://* && "$host" == *.* ]] || stop "SITE_URL in $ENVF must be like https://925.ajayjewellers.in"
++[ "$host" != "$erp" ] || stop "SITE_URL is the ERP's own address. The shop needs a different one."
++addr() { { getent ahostsv4 "$1" || true; } | awk 'NR==1{print $1}'; }
++here=$( [ -n "$erp" ] && addr "$erp" || true); there=$(addr "$host"); ready=no
++if [ -z "$there" ]; then note "$host has no DNS record yet. In GoDaddy add: type A, name ${host%%.*}, value ${here:-the IP address of this server}"
++elif [ -n "$here" ] && [ "$there" != "$here" ]; then note "$host leads to $there, but the ERP is at $here. Correct the A record in GoDaddy."
++else ready=yes; ok "$host leads to $there"; fi
++
++if [ "$MODE" = check ]; then echo; echo "Nothing was changed. To install: bash deploy/install.sh"; exit 0; fi
++
++echo "4. The shop's private settings (.env)"
++[ -f .env ] || cp .env.example .env
++ENVF=.env; chmod 600 .env
++if [ -z "$(get MANAGER_PHONES)" ]; then
++  phone=${MANAGER:-}; if [ -z "$phone" ] && [ -t 0 ]; then read -rp "  Mobile number of the shop manager (10 digits, better one that is not shown on the website): " phone; fi
++  [[ "$phone" =~ ^[6-9][0-9]{9}$ ]] || stop "That is not a 10-digit mobile number. Run this again, or write MANAGER_PHONES in .env."
++  put MANAGER_PHONES "$phone"
++fi
++if [ -z "$(get MSG91_AUTHKEY)" ] && [ -z "$(get SMS_MODE)" ]; then put SMS_MODE log; note "SMS is not set up, so sign-in codes are written to the shop's log. Only for testing."; fi
++put COMPOSE_FILE docker-compose.yml:docker-compose.erp.yml; put ERP_NETWORK "$net"
++ok ".env is ready"
++
++echo "5. Starting the shop (the first time takes a few minutes)"
++docker compose up -d --build --wait --wait-timeout 180 || { docker compose logs --tail 30; stop "The shop did not start. The ERP was not touched."; }
++timeout 30 docker exec "$front" wget -qO- -T 10 http://ajay925:8925/health >/dev/null 2>&1 || stop "The shop runs, but the ERP's web server cannot reach it. The ERP was not touched."
++ok "The shop runs, and the web server can reach it"
++
++echo "6. Connecting $host"
++if [ "$ready" = no ]; then echo; echo "The shop runs, but its address is not ready. Add the A record in GoDaddy (step 3), wait a few minutes, and run this again."; exit 0; fi
++w=(); [ -w "$file" ] || w=(sudo)
++save() { "${w[@]}" tee "$file" >/dev/null; }                                      # writes into the same file, so the container sees it
++use()  { if [ "$(docker exec "$front" cat /etc/caddy/Caddyfile | cksum)" = "$(cksum < "$file")" ]; then timeout 60 docker exec "$front" caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1; else docker restart "$front" >/dev/null; fi; }
++if grep -qF "$host {" "$file"; then ok "The address is already in the Caddyfile"; use || true
++else
++  mkdir -p deploy/saved; old=deploy/saved/Caddyfile-$(date +%Y%m%d-%H%M%S); cp "$file" "$old"; new=$(mktemp)
++  { cat "$old"; printf '\n# ajay925 shop: begin\n%s {\n\treverse_proxy ajay925:8925\n}\n# ajay925 shop: end\n' "$host"; } > "$new"
++  if ! timeout 60 docker exec -i "$front" sh -c 'cat > /tmp/ajay925.caddy && caddy validate --config /tmp/ajay925.caddy --adapter caddyfile' < "$new" >/dev/null 2>"$new.log"; then tail -5 "$new.log" >&2; rm -f "$new" "$new.log"; stop "Caddy did not accept the new settings. Nothing was changed in the ERP."; fi
++  save < "$new"; rm -f "$new" "$new.log"; good=yes; use || good=no
++  if [ "$good" = yes ] && [ "$erp_was" = yes ]; then good=no; for _ in $(seq 15); do if site "$erp"; then good=yes; break; fi; sleep 2; done; fi
++  if [ "$good" = no ]; then save < "$old"; use || docker restart "$front" >/dev/null; stop "The ERP did not answer after the change, so its old settings were put back."; fi
++  ok "Address added. The old settings are kept in $old"
++fi
++[ "$erp_was" = no ] || { site "$erp" && ok "The ERP still answers at https://$erp"; }
++for i in $(seq 30); do if site "$host"; then live=yes; break; fi; sleep 3; done
++if [ "${live:-no}" = yes ]; then ok "The shop answers at https://$host"; else note "https://$host does not answer yet. The certificate can take a few minutes. To see why: docker logs --tail 40 $front"; fi
++
++echo; echo "Shop:     https://$host"; echo "Manager:  https://$host/manager"
++[ "$(get SMS_MODE)" != log ] || echo "Sign-in code while testing:  docker compose logs shop | grep code"
+diff --git a/docker-compose.erp.yml b/docker-compose.erp.yml
+new file mode 100644
+index 0000000..523919a
+--- /dev/null
++++ b/docker-compose.erp.yml
+@@ -0,0 +1,26 @@
++# Added on a server where the ERP's web server (Caddy in Docker) already holds the web ports.
++# deploy/install.sh turns this file on by writing COMPOSE_FILE and ERP_NETWORK into .env.
++#
++# Caddy can only reach containers on the ERP's network, and the ERP's database is on that network too.
++# So the shop stays off it. This small door is on both networks and only passes visitors to the shop.
++services:
++  door:
++    build: .
++    command: ["node", "server/door.js"]
++    restart: unless-stopped
++    depends_on: [shop]
++    networks:
++      default:
++      erp:
++        aliases: [ajay925]
++    tmpfs: [/data]
++    mem_limit: 96m
++    security_opt: ["no-new-privileges:true"]
++    cap_drop: [ALL]
++    logging:
++      driver: json-file
++      options: { max-size: "10m", max-file: "3" }
++networks:
++  erp:
++    external: true
++    name: ${ERP_NETWORK:-ajay-erp_default}
+diff --git a/docker-compose.yml b/docker-compose.yml
+index e03b3a4..3833384 100644
+--- a/docker-compose.yml
++++ b/docker-compose.yml
+@@ -7,8 +7,18 @@ services:
+     environment:
+       TRUST_PROXY: "1"
+     ports:
+-      - "127.0.0.1:8925:8925"   # only this computer; Nginx or Caddy brings visitors in over https
++      - "127.0.0.1:8925:8925"   # only this computer; the web server in front brings visitors in over https
+     volumes:
+       - shopdata:/data
++    networks:
++      default:
++        aliases: [ajay925-shop]
++    # The ERP shares this computer: the shop can never take all of its memory or fill its disk with logs
++    mem_limit: 384m
++    security_opt: ["no-new-privileges:true"]
++    cap_drop: [ALL]
++    logging:
++      driver: json-file
++      options: { max-size: "10m", max-file: "3" }
+ volumes:
+   shopdata:
+diff --git a/server/door.js b/server/door.js
+new file mode 100644
+index 0000000..77d580f
+--- /dev/null
++++ b/server/door.js
+@@ -0,0 +1,7 @@
++// Passes connections from the ERP's web server to the shop, untouched. See docker-compose.erp.yml.
++import net from 'node:net';
++net.createServer(a => {
++  const b = net.connect(8925, process.env.DOOR_TO || 'ajay925-shop'), end = () => { a.destroy(); b.destroy(); };
++  a.on('error', end).on('close', end).pipe(b); b.on('error', end).on('close', end).pipe(a);
++}).listen(+process.env.DOOR_PORT || 8925, () => console.log('The door to the shop is open.'));
++for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => process.exit(0));
+diff --git a/server/index.js b/server/index.js
+index cea43fc..0dccb53 100644
+--- a/server/index.js
++++ b/server/index.js
+@@ -91,13 +91,13 @@ const file = (q, r, path, fresh) => { let b, s; try { s = statSync(path); if (!s
+ 
+ export const server = http.createServer(async (q, r) => {
+   try {
+-    const url = new URL(q.url, 'http://x'); let path; try { path = decodeURIComponent(url.pathname); } catch { throw new Bad('Bad address.'); }
++    let path; try { path = decodeURIComponent(new URL(q.url, 'http://x').pathname); } catch { throw new Bad('Bad address.'); }
+     if (path === '/health') return send(q, r, 200, { ok: true, products: db.products().length });
+     const hook = path.match(/^\/api\/hook\/(razorpay|courier)$/); if (hook && q.method === 'POST') { await hooks[hook[1]](q, (await read(q, 1e6)).toString()); return send(q, r, 200, { ok: true }); }
+     if (path.startsWith('/api/')) {
+       let k = q.method + ' ' + path.slice(5); const pin = k.match(/^GET pin\/([1-9]\d{5})$/); if (pin) k = 'GET pin'; const f = Object.hasOwn(api, k) && api[k]; if (!f) throw new Bad('Not found.', 404);
+       const u = who(q), c = { ...u, q, ip: ip(q), pin: pin?.[1], b: {}, user() { if (!u.me) throw new Bad('Please verify your phone number.', 401, { signin: true }); return u.me; } };
+-      if (q.method === 'POST') { const from = q.headers.origin; if (!/^application\/json/.test(q.headers['content-type'] || '') || from && new URL(from).host !== q.headers.host) throw new Bad('Not allowed.', 403); }
++      if (q.method === 'POST') { const from = q.headers.origin; if (!/^application\/json/.test(q.headers['content-type'] || '') || from && URL.parse(from)?.host !== q.headers.host) throw new Bad('Not allowed.', 403); }
+       if (path.startsWith('/api/admin/') && !u.admin) throw new Bad('Please sign in again with the shop’s number.', 403);
+       if (q.method === 'POST') { try { c.b = JSON.parse((await read(q, path === '/api/admin/photo' ? 4e6 : 6e4)).toString() || '{}'); } catch (e) { throw e instanceof Bad ? e : new Bad('Bad request.'); } if (!c.b || typeof c.b !== 'object') throw new Bad('Bad request.'); }
+       return send(q, r, 200, await f(c), undefined, c.head);
+@@ -117,7 +117,7 @@ export const server = http.createServer(async (q, r) => {
+     send(q, r, code, { error: code === 500 ? 'Something went wrong. Please try again.' : e.message, ...(e.extra || {}) });
+   }
+ });
+-server.requestTimeout = 3e4;
++server.requestTimeout = 3e4; server.keepAliveTimeout = 125e3; // longer than Caddy keeps a connection (2 minutes), so an order is never sent into one that is just closing
+ const tick = () => { try { const n = shop.expire(); if (n) console.log(n, 'unpaid order(s) released'); db.clean(); db.backup(); } catch (e) { console.error('Housekeeping', e); } };
+ const timer = setInterval(tick, 6e4); timer.unref(); tick();
+ server.listen(cfg.port, () => console.log(`Ajay 925 is running at ${cfg.site} (port ${cfg.port}). Online payment: ${ONLINE ? 'on' : 'off'}. SMS: ${cfg.sms}. Courier: ${cfg.courier ? 'on' : 'off'}. Managers: ${cfg.managers.length}.`));
+diff --git a/test/shop.test.js b/test/shop.test.js
+index 73963c9..182baa7 100644
+--- a/test/shop.test.js
++++ b/test/shop.test.js
+@@ -76,4 +76,5 @@ test('manager: price, stock edited while a sale happens, new piece, photo, and u
+ test('pages and private files', async () => {
+   for (const u of ['/', '/all', '/gifts', '/c-anklets', '/p-ghungroo-payal', '/bag', '/track', '/info-returns', '/sitemap.xml', '/robots.txt', '/health']) assert.equal((await fetch(base + u)).status, 200, u); for (const u of ['/zzz', '/c-zzz', '/uploads/../shop.db', '/uploads/%2e%2e%2fshop.db', '/js/..%2f..%2fserver/config.js', '/.env', '/js/demo.js']) assert.equal((await fetch(base + u)).status, 404, u); const h = await (await fetch(base + '/p-ghungroo-payal')).text(); assert.match(h, /"@type":"Product"/); assert.match(h, /₹[\d,]+/);
+ });
++test('odd requests are refused, not errors; connections outlive the web server in front', async () => { assert.equal((await req('POST', 'otp', {}, '', { origin: 'null' })).s, 403); const s = await new Promise((k, no) => http.get({ port: 8955, path: '//' }, r => { r.resume(); k(r.statusCode); }).on('error', no)); assert.equal(s, 400); assert.ok(S.keepAliveTimeout > 12e4); });
+ test('if the courier service is down, orders still go through', async () => { ship.down = true; const ck = await login('9100000003'), o = await buy(ck, 'star-station-anklet', { address: { pin: '560001' } }); ship.down = false; assert.equal(o.s, 200, o.d.error); });

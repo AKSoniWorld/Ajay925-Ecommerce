@@ -34,10 +34,11 @@ export default ({ api, c, paint, say, reload }) => {
   };
   const done = async t => { await pull(); await reload(); paint(); say(t); };
   return {
-    async enter() { m.no = ''; m.ask = ''; if (!c.me) { m.no = 'in'; return; } if (!c.admin) { m.no = 'no'; return; } await pull(); },
+    async enter() { m.ask = m.err = ''; if (c.admin) await pull(); },
     view(c) {
-      if (!c.me || !c.admin) return `<section class="wrap slim"><h1>Shop manager</h1><p>${c.me ? `${esc(c.me)} is not set as a manager, or the sign-in is more than 12 hours old. Sign out, then sign in again with the shop’s number.` : 'Sign in with the shop’s own number to see orders and change stock.'}</p>${c.me ? '<button class="btn" data-do="logout">Sign out</button>' : `<a class="btn" href="${c.href('account')}">Sign in</a>`}</section>`;
-      return `<section class="mg"><h1>Shop manager</h1><nav class="tabs scroll" aria-label="Manager">${TABS.map(([r, t]) => `<a href="${c.href(r)}"${r === c.route ? ' aria-current="page"' : ''}>${t}</a>`).join('')}</nav>${c.route === 'manager-pieces' ? pieces() : c.route === 'manager-shop' ? details() : orders()}</section>`;
+      if (!c.admin && c.pw) return `<section class="wrap slim"><h1>Shop manager</h1><p>Sign in to see orders and change prices and stock.</p><form data-form="login" class="otp"><label class="fld" for="mg-user">User ID<input id="mg-user" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="60"></label><label class="fld" for="mg-pass">Password<input id="mg-pass" type="password" autocomplete="current-password" maxlength="200"></label><button class="btn">Sign in</button></form><p role="status" class="${m.err ? 'err' : 'sub'}">${esc(m.err || (c.demo ? 'For this preview: user ID admin, password demo925.' : ''))}</p></section>`;
+      if (!c.admin) return `<section class="wrap slim"><h1>Shop manager</h1><p>${c.me ? `${esc(c.me)} is not set as a manager, or the sign-in is more than 12 hours old. Sign out, then sign in again with the shop’s number.` : 'Sign in with the shop’s own number to see orders and change stock.'}</p>${c.me ? '<button class="btn" data-do="logout">Sign out</button>' : `<a class="btn" href="${c.href('account')}">Sign in</a>`}</section>`;
+      return `<section class="mg"><h1>Shop manager</h1>${c.pw ? '<button class="lnk out" data-do="leave">Sign out</button>' : ''}<nav class="tabs scroll" aria-label="Manager">${TABS.map(([r, t]) => `<a href="${c.href(r)}"${r === c.route ? ' aria-current="page"' : ''}>${t}</a>`).join('')}</nav>${c.route === 'manager-pieces' ? pieces() : c.route === 'manager-shop' ? details() : orders()}</section>`;
     },
     input(t) {
       if (t.dataset.e && t.type !== 'checkbox') { m.edit[t.dataset.e] = t.value; if (t.dataset.e === 'price') m.edit.sure = false; }
@@ -54,12 +55,14 @@ export default ({ api, c, paint, say, reload }) => {
     },
     does: {
       show(d) { m.show = d.k; m.ask = ''; paint(); },
+      async leave() { await api('POST', 'manager/out'); c.admin = false; Object.assign(m, { orders: [], products: [], edit: null }); paint(); },
       async act(d) { if (d.act === 'cancel' && m.ask !== d.no) { m.ask = d.no; return paint(); } m.ask = ''; const awb = document.querySelector(`[data-awb="${CSS.escape(d.no)}"]`)?.value; await api('POST', 'admin/order', { no: d.no, action: d.act, awb }); await done(`${d.no} updated.`); },
       async book(d, b) { b.disabled = true; b.textContent = 'Booking'; try { const r = await api('POST', 'admin/book', { no: d.no }); await done(r.message); } catch (e) { await pull(); paint(); say(e.message); } },
       edit(d) { const p = m.products.find(x => x.slug === d.slug); m.edit = p ? { ...structuredClone(p), stockWas: p.stock } : structuredClone(blank); paint(); document.querySelector('.edit').scrollIntoView({ block: 'start' }); document.getElementById('e-name').focus({ preventScroll: true }); },
       shut() { m.edit = null; paint(); },
     },
     forms: {
+      async login(f) { const b = f.querySelector('.btn'); b.disabled = true; try { await api('POST', 'manager', { user: f['mg-user'].value, password: f['mg-pass'].value }); m.err = ''; c.admin = true; await pull(); } catch (e) { m.err = e.message; f['mg-pass'].value = ''; } b.disabled = false; paint(); if (m.err) f['mg-pass'].focus(); },
       async details() { await api('POST', 'admin/settings', m.set); await done('Shop details saved.'); },
       async piece() { const n = m.edit.name; try { await api('POST', 'admin/product', m.edit); } catch (e) { if (e.sure) m.edit.sure = true; throw e; } m.edit = null; await done(`${n} saved.`); },
     },

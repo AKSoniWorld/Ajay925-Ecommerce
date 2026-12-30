@@ -52,11 +52,6 @@ if [ "$MODE" = check ]; then echo; echo "Nothing was changed. To install: bash d
 echo "4. The shop's private settings (.env)"
 [ -f .env ] || cp .env.example .env
 ENVF=.env; chmod 600 .env
-if [ -z "$(get MANAGER_PHONES)" ]; then
-  phone=${MANAGER:-}; if [ -z "$phone" ] && [ -t 0 ]; then read -rp "  Mobile number of the shop manager (10 digits, better one that is not shown on the website): " phone; fi
-  [[ "$phone" =~ ^[6-9][0-9]{9}$ ]] || stop "That is not a 10-digit mobile number. Run this again, or write MANAGER_PHONES in .env."
-  put MANAGER_PHONES "$phone"
-fi
 if [ -z "$(get MSG91_AUTHKEY)" ] && [ -z "$(get SMS_MODE)" ]; then put SMS_MODE log; note "SMS is not set up, so sign-in codes are written to the shop's log. Only for testing."; fi
 put COMPOSE_FILE docker-compose.yml:docker-compose.erp.yml; put ERP_NETWORK "$net"
 ok ".env is ready"
@@ -65,6 +60,7 @@ echo "5. Starting the shop (the first time takes a few minutes)"
 docker compose up -d --build --wait --wait-timeout 180 || { docker compose logs --tail 30; stop "The shop did not start. The ERP was not touched."; }
 timeout 30 docker exec "$front" wget -qO- -T 10 http://ajay925:8925/health >/dev/null 2>&1 || stop "The shop runs, but the ERP's web server cannot reach it. The ERP was not touched."
 ok "The shop runs, and the web server can reach it"
+if [ -z "$(get MANAGER_PASSWORD)" ] && [ -z "$(get MANAGER_PHONES)" ]; then bash deploy/manager-login.sh; fi
 
 echo "6. Connecting $host"
 if [ "$ready" = no ]; then echo; echo "The shop runs, but its address is not ready. Add the A record in GoDaddy (step 3), wait a few minutes, and run this again."; exit 0; fi
@@ -86,4 +82,4 @@ for i in $(seq 30); do if site "$host"; then live=yes; break; fi; sleep 3; done
 if [ "${live:-no}" = yes ]; then ok "The shop answers at https://$host"; else note "https://$host does not answer yet. The certificate can take a few minutes. To see why: docker logs --tail 40 $front"; fi
 
 echo; echo "Shop:     https://$host"; echo "Manager:  https://$host/manager"
-[ "$(get SMS_MODE)" != log ] || echo "Sign-in code while testing:  docker compose logs shop | grep code"
+[ "$(get SMS_MODE)" != log ] || echo "Customer's sign-in code while testing:  docker compose logs shop | grep code"
