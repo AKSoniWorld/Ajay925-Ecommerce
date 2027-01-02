@@ -94,8 +94,16 @@ Put a value that has `$` or `#` in it between single quotes: `'pa$word'`. After 
 
 Open `https://925.ajayjewellers.in/manager` and sign in with the user ID and password.
 
-1. **Shop details**: phone, email, GSTIN, full address, grievance officer. Also choose the **shop colours** here: Soft light (the usual one), White and black, White black and blush, or one of five deeper sets.
-2. **Pieces and stock**: 35 sample pieces are there, hidden. For each one you sell, add your own photo, price and stock, then tick "Show on the shop". Tick "Good for" (work, every day, party, festive) so it also appears under the four looks on the home page. Use square photos on one plain background, the same for every piece. The sample pictures are computer drawings, not your stock, so do not sell from them.
+1. **Categories**: change the name, picture, tile colour and order, hide a category, or add your own. A normal photo fills the tile; a picture with a clear background stands on the tile colour. Hiding a category also hides its pieces. Removing one first moves its pieces to another.
+2. **Shop details**: phone, email, GSTIN, full address, grievance officer. Also choose the **shop colours** here: Soft light (the usual one), White and black, White black and blush, or one of five deeper sets.
+3. **Pieces and stock**: 35 sample pieces are there, hidden. For each one you sell, add your own photo, price and stock, then tick "Show on the shop". Tick "Good for" (work, every day, party, festive) so it also appears under the four looks on the home page. Use square photos on one plain background, the same for every piece. The sample pictures are computer drawings, not your stock, so do not sell from them. Sizes are Indian: choose ring, bangle or length, then tick the sizes you sell. The item code (SKU) is made for you, or type your own; two pieces can never share one.
+4. **QR labels**: print a label for every piece and size, on a 50 × 25 mm label printer or on A4 paper, and fix it to the piece.
+
+## Packing an order
+
+In **Shop manager > Orders**, scan the QR label on a piece. The shop shows which order needs it, oldest first. Or press **Scan and pack** on an order and scan its pieces. A wrong piece, a wrong size or one too many is refused, and **Mark packed** opens only when everything matches. Then print the packing slip.
+
+Scan with the phone's camera, with a USB or Bluetooth scanner that types, or type the code, such as `A925-102/14`. A changed item code needs new labels.
 
 ## 5. Test before opening
 

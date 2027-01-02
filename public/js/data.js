@@ -1,14 +1,22 @@
 // Sample catalogue. Prices, weights and stock are examples: change them in the shop manager.
-export const CATS = [
-  ['rings', 'Rings', 'laurel-leaf-ring'], ['earrings', 'Earrings', 'pearl-jhumkas'], ['necklaces', 'Necklaces and pendants', 'pave-heart-pendant'],
-  ['bracelets', 'Bracelets', 'evil-eye-bracelet'], ['bangles', 'Bangles and kada', 'antique-floral-kada'], ['anklets', 'Anklets', 'solitaire-drop-anklet'],
-  ['nose-pins', 'Nose pins', 'pearl-nath'], ['toe-rings', 'Toe rings', 'green-leaf-toe-rings'], ['mangalsutra', 'Mangalsutra', 'infinity-mangalsutra'], ['mens', 'Men’s silver', 'black-stone-signet-ring'],
-];
+// Categories a new shop starts with. The shop manager can rename, reorder, hide and add them, and change the pictures.
+// address | name | picture | tile colour, one of the seven in css/shop.css
+export const CATS = `
+rings|Rings|laurel-leaf-ring|c1
+earrings|Earrings|pearl-jhumkas|c2
+necklaces|Necklaces and pendants|pave-heart-pendant|c3
+bracelets|Bracelets|evil-eye-bracelet|c4
+bangles|Bangles and kada|antique-floral-kada|c5
+anklets|Anklets|solitaire-drop-anklet|c6
+nose-pins|Nose pins|pearl-nath|c1
+toe-rings|Toe rings|green-leaf-toe-rings|c4
+mangalsutra|Mangalsutra|infinity-mangalsutra|c5
+mens|Men’s silver|black-stone-signet-ring|c7`.trim().split('\n').map(r => { const [id, name, img, hue] = r.split('|'); return { id, name, img: `img/${img}.webp`, hue, live: true }; });
 // slug | name | category | grams | price in rupees, GST included | stone | finish | tags | stock | size | description
 const ROWS = `
-pave-solitaire-ring|Pavé solitaire ring|rings|3.2|1899|White zirconia|Rhodium|gift|6|US 6, US 7, US 8|A round centre stone lifted on six claws, with small stones running down both shoulders.
-laurel-leaf-ring|Laurel leaf ring|rings|2.8|1699|White zirconia|Rhodium|new|8|US 6, US 7, US 8|Polished leaves and marquise stones climb the band and meet at a single round stone.
-baguette-eternity-band|Baguette eternity band|rings|4.1|2599|White zirconia|Rhodium||4|US 6, US 7, US 8|Straight-cut stones set edge to edge all the way round.
+pave-solitaire-ring|Pavé solitaire ring|rings|3.2|1899|White zirconia|Rhodium|gift|6|12, 14, 17|A round centre stone lifted on six claws, with small stones running down both shoulders.
+laurel-leaf-ring|Laurel leaf ring|rings|2.8|1699|White zirconia|Rhodium|new|8|12, 14, 17|Polished leaves and marquise stones climb the band and meet at a single round stone.
+baguette-eternity-band|Baguette eternity band|rings|4.1|2599|White zirconia|Rhodium||4|12, 14, 17|Straight-cut stones set edge to edge all the way round.
 blossom-studs|Blossom studs|earrings|2.6|1499|White zirconia|Rhodium|gift,new|12||Five petals around a round stone. Light enough for office and college.
 pearl-jhumkas|Pearl jhumkas|earrings|8.5|3199|White zirconia and pearl beads|Oxidised|new|5||Domed jhumkas with granule work and a fringe of pearl beads.
 double-row-hoops|Double row hoops|earrings|4.2|1999|White zirconia|Rhodium||9||Snug hoops with two rows of stones on the outside edge.
@@ -38,7 +46,7 @@ infinity-mangalsutra|Infinity mangalsutra|mangalsutra|4.3|2199|White zirconia|Rh
 trio-stone-mangalsutra|Trio stone mangalsutra|mangalsutra|5.2|2499|White zirconia|Rhodium||6|18 inch|Three round stones and a pear drop on a black bead chain.
 leaf-garland-mangalsutra|Leaf garland mangalsutra|mangalsutra|5.6|2799|Red stone and white zirconia|Rhodium||5|18 inch|A garland of leaf-shaped stones with one red drop.
 mangalsutra-bracelet|Mangalsutra bracelet|mangalsutra|4.6|2299|White zirconia|Rhodium|new|8|Adjustable, 6 to 7.5 inch|Black beads and five round stones, worn on the wrist.
-black-stone-signet-ring|Black stone signet ring|mens|8.4|2999|Black stone|Polished|new|6|US 9, US 10, US 11|A heavy band with a flat black stone.
+black-stone-signet-ring|Black stone signet ring|mens|8.4|2999|Black stone|Polished|new|6|19, 22, 25|A heavy band with a flat black stone.
 bold-link-chain|Bold link chain|mens|38|8899|No stone|Polished||3|20 inch|Thick interlocked links with a full polish.
 ball-end-kada|Ball end kada|mens|32|7599|No stone|Polished||4|2.8, 2.10|A solid open kada with rope coils and round ends.`;
 // What each piece suits. The manager can change these with tick boxes.

@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS hits(k TEXT, at INTEGER); CREATE INDEX IF NOT EXISTS 
   };
   if (!one("SELECT 1 x FROM kv WHERE k='settings'")) db.tx(() => { PRODUCTS.forEach((p, i) => run('INSERT INTO product VALUES(?,?,?)', p.slug, i, JSON.stringify({ ...p, live: showSamples }))) // samples stay hidden until the shop adds its own photos, weights and stock
    ; db.saveSettings({ ...SETTINGS }); });
-  for (const p of db.products()) if (p.price == null) db.saveProduct(upgrade(p, db.settings())); // from versions priced by the silver rate
+  for (const p of db.products()) if (p.price == null || /\bUS \d/.test(p.size)) db.saveProduct(upgrade(p, db.settings())); // from versions priced by the silver rate, or with US ring sizes
   for (const p of db.products()) if (/^img\/.+\.jpg$/.test(p.img)) db.saveProduct({ ...p, img: p.img.replace(/jpg$/, 'webp') }); // samples from the first version
   return db;
 }

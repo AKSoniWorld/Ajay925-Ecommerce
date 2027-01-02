@@ -23,7 +23,7 @@ const boot = saved => {
     'POST manager': b => { if (String(b.user).trim().toLowerCase() !== 'admin' || b.password !== 'demo925') throw new Bad('That user ID or password is not right.'); boss = true; return { admin: true }; }, 'POST manager/out': () => { boss = false; return {}; },
     'GET admin/all': () => { manage(); return { orders: shop.orders(), products: db.products(), settings: db.settings(), courier: true }; }, 'POST admin/order': b => ({ order: shop.act(b.no, b) }),
     'POST admin/book': b => { shop.act(b.no, { action: 'shipped', awb: 'SAMPLE' + String(Date.now()).slice(-7), courier: 'Sample courier' }); return { message: 'In the live shop this books the courier in Shiprocket.' }; },
-    'POST admin/product': b => ({ product: shop.saveProduct(b) }), 'POST admin/settings': b => { const settings = shop.saveSettings(b); try { localStorage.setItem('a925-colours', settings.theme); } catch { } return { settings }; }, 'POST admin/photo': b => ({ img: b.data }),
+    'POST admin/category': b => { manage(); return { cats: shop.category(b) }; }, 'POST admin/product': b => ({ product: shop.saveProduct(b) }), 'POST admin/settings': b => { const settings = shop.saveSettings(b); try { localStorage.setItem('a925-colours', settings.theme); } catch { } return { settings }; }, 'POST admin/photo': b => ({ img: b.data }),
   };
   const api = async (m, path, body) => {
     const pin = path.match(/^pin\/(\d{6})$/); if (pin) return { message: `In the live shop, Shiprocket checks ${pin[1]} and shows the delivery days here.` };

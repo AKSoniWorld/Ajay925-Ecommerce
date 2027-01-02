@@ -8,13 +8,14 @@ import { fileURLToPath } from 'node:url';
 import { cfg } from './config.js';
 import { openDb } from './store.js';
 import { makeShop, Bad } from '../public/js/shop.js';
-import { render, meta, phone10, price, CATS, esc } from '../public/js/core.js';
+import { render, meta, phone10, price, esc } from '../public/js/core.js';
+import { readCode } from '../public/js/qr.js';
 import * as X from './services.js';
 const PUB = join(dirname(fileURLToPath(import.meta.url)), '../public'), sha = t => createHash('sha256').update(t).digest('hex');
 const db = openDb(cfg.data, cfg.samples), shop = makeShop(db), https = cfg.site.startsWith('https');
 const MIME = { '.js': 'text/javascript', '.css': 'text/css', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.html': 'text/html' };
 const SAFE = {
-  'x-content-type-options': 'nosniff', 'referrer-policy': 'strict-origin-when-cross-origin', 'x-frame-options': 'DENY', 'permissions-policy': 'camera=(), microphone=(), geolocation=()', ...(https ? { 'strict-transport-security': 'max-age=31536000' } : {}),
+  'x-content-type-options': 'nosniff', 'referrer-policy': 'strict-origin-when-cross-origin', 'x-frame-options': 'DENY', 'permissions-policy': 'camera=(self), microphone=(), geolocation=()', ...(https ? { 'strict-transport-security': 'max-age=31536000' } : {}),
   'content-security-policy': "default-src 'self'; script-src 'self' https://*.razorpay.com; frame-src https://*.razorpay.com; connect-src 'self' https://*.razorpay.com; img-src 'self' data: blob: https://*.razorpay.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; base-uri 'none'; form-action 'self' https://*.razorpay.com; frame-ancestors 'none'; object-src 'none'",
 };
 const send = (q, r, code, body, type = 'application/json', head = {}) => {
@@ -82,8 +83,9 @@ const api = {
     } finally { busy.delete(c.b.no); }
   },
   'POST admin/product': c => { if (/^data:/.test(c.b.img || '')) throw new Bad('Add the photo again.'); return { product: shop.saveProduct(c.b) }; },
+  'POST admin/category': c => { if (/^data:/.test(c.b.img || '')) throw new Bad('Add the picture again.'); return { cats: shop.category(c.b) }; },
   'POST admin/settings': c => ({ settings: shop.saveSettings(c.b) }),
-  'POST admin/photo': c => { const m = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(c.b.data || ''), b = m && Buffer.from(m[1], 'base64'); if (!b || b[0] !== 0xff || b[1] !== 0xd8) throw new Bad('That is not a photo.'); const f = sha(b).slice(0, 24) + '.jpg'; writeFileSync(join(cfg.data, 'uploads', f), b); return { img: 'uploads/' + f }; },
+  'POST admin/photo': c => { const m = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(c.b.data || ''), b = m && Buffer.from(m[2], 'base64'), is = b && (b.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])) ? 'jpeg' : b.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47])) ? 'png' : b.toString('latin1', 0, 4) + b.toString('latin1', 8, 12) === 'RIFFWEBP' ? 'webp' : ''); if (!is || is !== m[1]) throw new Bad('That is not a photo.'); const f = sha(b).slice(0, 24) + (is === 'jpeg' ? '.jpg' : '.' + is); writeFileSync(join(cfg.data, 'uploads', f), b); return { img: 'uploads/' + f }; },
 };
 const busy = new Set(), hooks = {
   async razorpay(q, raw) {
@@ -114,12 +116,13 @@ export const server = http.createServer(async (q, r) => {
     }
     if (!['GET', 'HEAD'].includes(q.method)) throw new Bad('Not allowed.', 405);
     if (/^\/(js|css|img)\//.test(path)) { if (path.includes('\0') || path.endsWith('demo.js') || !file(q, r, join(PUB, normalize(path)), /^\/img/.test(path) ? 'public, max-age=604800' : 'no-cache')) throw new Bad('Not found.', 404); return; }
-    if (path.startsWith('/uploads/')) { if (!/^\/uploads\/[a-f0-9]{24}\.jpg$/.test(path) || !file(q, r, join(cfg.data, path), 'public, max-age=31536000, immutable')) throw new Bad('Not found.', 404); return; }
-    if (path === '/robots.txt') return send(q, r, 200, `User-agent: *\nDisallow: /api/\nDisallow: /manager\nSitemap: ${cfg.site}/sitemap.xml\n`, 'text/plain');
+    if (path.startsWith('/uploads/')) { if (!/^\/uploads\/[a-f0-9]{24}\.(jpg|png|webp)$/.test(path) || !file(q, r, join(cfg.data, path), 'public, max-age=31536000, immutable')) throw new Bad('Not found.', 404); return; }
+    if (/^\/q\//i.test(path)) { const h = readCode(path, shop.view().products), to = h.order ? '/track' : h.p ? '/p-' + h.p.slug : '/'; r.writeHead(302, { ...SAFE, location: to, 'cache-control': 'no-store' }); return r.end(); } // a label opened with any phone camera
+    if (path === '/robots.txt') return send(q, r, 200, `User-agent: *\nDisallow: /api/\nDisallow: /manager\nDisallow: /q/\nSitemap: ${cfg.site}/sitemap.xml\n`, 'text/plain');
     const v = shop.view(ONLINE, TEXTS);
-    if (path === '/sitemap.xml') return send(q, r, 200, `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${['', 'all', 'gifts', 'w-work', 'w-daily', 'w-party', 'w-festive', ...CATS.map(x => 'c-' + x[0]), ...v.products.map(p => 'p-' + p.slug)].map(x => `<url><loc>${cfg.site}/${x}</loc></url>`).join('')}</urlset>`, 'application/xml');
+    if (path === '/sitemap.xml') return send(q, r, 200, `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${['', 'all', 'gifts', 'w-work', 'w-daily', 'w-party', 'w-festive', ...v.settings.cats.map(x => 'c-' + x.id), ...v.products.map(p => 'p-' + p.slug)].map(x => `<url><loc>${cfg.site}/${x}</loc></url>`).join('')}</urlset>`, 'application/xml');
     const route = path.slice(1).replace(/\/$/, '') || 'home', c = { products: v.products, s: v.settings, me: '', bag: [], saved: [], ui: {}, root: '/', href: x => x === 'home' ? '/' : '/' + x, route };
-    const found = /^(home|all|gifts|search|saved|w-(work|daily|party|festive)|bag|checkout|done|account|track|manager(-pieces|-shop)?|info-(returns|delivery|care|privacy|terms|contact))$/.test(route) || route.startsWith('c-') && CATS.some(x => x[0] === route.slice(2)) || route.startsWith('p-') && v.products.some(p => p.slug === route.slice(2));
+    const found = /^(home|all|gifts|search|saved|w-(work|daily|party|festive)|bag|checkout|done|account|track|manager(-pieces|-categories|-labels|-shop)?|info-(returns|delivery|care|privacy|terms|contact))$/.test(route) || route.startsWith('c-') && v.settings.cats.some(x => x.id === route.slice(2)) || route.startsWith('p-') && v.products.some(p => p.slug === route.slice(2));
     if (route.startsWith('manager')) c.manager = () => '<p class="wrap">Opening the shop manager</p>';
     send(q, r, found ? 200 : 404, shell(found ? c : { ...c, route: 'missing' }), 'text/html');
   } catch (e) {

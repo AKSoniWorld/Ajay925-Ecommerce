@@ -1,15 +1,33 @@
 // Shared by the server and the browser: prices, order rules and page HTML. No network, no storage.
 import { CATS } from './data.js';
-export { CATS };
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const inr = n => '₹' + Math.round(n).toLocaleString('en-IN');
-export const catName = id => CATS.find(c => c[0] === id)?.[1] || 'Silver jewellery';
+// ---- categories live in the shop's settings, so the manager can change them
+export const cats = s => s.cats || CATS;
+export const catOf = (s, id) => cats(s).find(x => x.id === id);
+export const catName = (s, id) => catOf(s, id)?.name || 'Silver jewellery';
+const hueOf = (s, id) => catOf(s, id)?.hue || 'c1';
+const short = (s, id) => { const n = catOf(s, id)?.name, d = CATS.find(x => x.id === id); return n && n === d.name ? { necklaces: 'Necklaces', mens: 'Men' }[id] || n : n; }; // a tidy short name, until the shop picks its own
+// Tiles on the home page: any number of categories fills the four columns without a gap
+export function tiles(n) {
+  if (n < 4) return [[], ['full'], ['big', 'big'], ['big', 'tall', 'tall']][n];
+  const out = n === 5 ? ['big', '', '', '', ''] : ['big', '', 'tall', '']; let left = n - out.length; const rows = Math.ceil(left / 4);
+  for (let i = 0; i < rows; i++) { const m = Math.ceil(left / (rows - i)); out.push(...m === 4 ? ['', '', '', ''] : m === 3 ? i % 2 ? ['', '', 'wide'] : ['', 'wide', ''] : ['wide', 'wide']); left -= m; } return out;
+}
+export const isPhoto = img => /^data:image\/jpeg|\.jpg$/.test(img); // a photo fills its tile; a cut-out stands on the tile colour
 export const phone10 = s => { const d = String(s ?? '').replace(/\D/g, '').replace(/^(91|0)(?=\d{10}$)/, ''); return /^[6-9]\d{9}$/.test(d) ? d : ''; };
 export const STATES = 'Andaman and Nicobar Islands,Andhra Pradesh,Arunachal Pradesh,Assam,Bihar,Chandigarh,Chhattisgarh,Dadra and Nagar Haveli and Daman and Diu,Delhi,Goa,Gujarat,Haryana,Himachal Pradesh,Jammu and Kashmir,Jharkhand,Karnataka,Kerala,Ladakh,Lakshadweep,Madhya Pradesh,Maharashtra,Manipur,Meghalaya,Mizoram,Nagaland,Odisha,Puducherry,Punjab,Rajasthan,Sikkim,Tamil Nadu,Telangana,Tripura,Uttar Pradesh,Uttarakhand,West Bengal'.split(',');
 export const STATUS = { pending: 'Waiting for payment', placed: 'Order placed', packed: 'Packed', shipped: 'On the way', delivered: 'Delivered', cancelled: 'Cancelled', refund: 'Refund on its way', refunded: 'Refunded' };
 
 // ---- price: one fixed price for each piece, in whole rupees, GST included
 export const price = p => Math.round(p.price);
+// ---- sizes, the Indian way. A ring's size is its inside circumference in millimetres, less 40.
+export const indian = s => String(s ?? '').replace(/\bUS (\d+(?:\.\d+)?)/g, (_, n) => String(Math.round(2.5535 * n - 3.51))); // the first version had US ring sizes
+export const across = size => ((+size + 40) / Math.PI).toFixed(1); // mm straight across the inside of a ring
+const seq = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => String(a + i));
+export const SIZES = { one: ['One size', []], ring: ['Ring size (Indian)', seq(5, 32)], bangle: ['Bangle size (Indian)', ['2.2', '2.4', '2.6', '2.8', '2.10', '2.12']], length: ['Length in inches', ['6', '6.5', '7', '7.5', '8', '9', '10', '10.5', '11', '14', '16', '18', '20', '22', '24']], adjust: ['Adjustable', []], other: ['Other, type it', []] };
+export const kindOf = s => !s ? 'one' : /^2\.\d{1,2}(, 2\.\d{1,2})*$/.test(s) ? 'bangle' : /^\d{1,2}(\.5)?(, \d{1,2}(\.5)?)*$/.test(s) ? 'ring' : /^[\d.]+ inch(, [\d.]+ inch)*$/.test(s) ? 'length' : s === 'Adjustable' ? 'adjust' : 'other';
+const sizeName = s => ({ ring: 'Ring size (Indian)', bangle: 'Bangle size', length: 'Length' })[kindOf(s)] || 'Size';
 export const sizes = p => p.size && p.size.includes(',') && !/adjust|pair/i.test(p.size) ? p.size.split(',').map(x => x.trim()) : [];
 // ---- one place that decides what an order costs. The server always recalculates it.
 export function quote(items, products, s) {
@@ -18,7 +36,7 @@ export function quote(items, products, s) {
     const p = products.find(x => x.slug === it.slug && x.live), qty = Math.floor(+it.qty);
     if (!p) { errors.push('One piece is no longer available.'); continue; }
     if (!(qty >= 1 && qty <= 10)) { errors.push(`Choose 1 to 10 of ${p.name}.`); continue; }
-    const opts = sizes(p), size = opts.length ? (opts.includes(it.size) ? it.size : '') : (p.size || '');
+    const opts = sizes(p), size = opts.length ? (opts.includes(indian(it.size)) ? indian(it.size) : '') : (p.size || '');
     if (opts.length && !size) errors.push(`Choose a size for ${p.name}.`);
     lines.push({ slug: p.slug, sku: p.sku, name: p.name, img: p.img, size, qty, unit: price(p), weight: p.weight });
   }
@@ -45,28 +63,27 @@ export const icon = {
 // ---- colour: every category owns one of the seven in the chosen set (css/shop.css)
 // the last mark shows the set in the preview's quick picker
 export const THEMES = [['light', 'Soft light', '#ffffff', '#f3d9e0', 1], ['mono', 'White and black', '#ffffff', '#000000', 1], ['blush', 'White, black and blush', '#000000', '#f3d8de', 1], ['wine', 'Wine and rose', '#6e1231', '#e8b4bc'], ['midnight', 'Midnight blue', '#12204a', '#bfd0ea'], ['emerald', 'Emerald and champagne', '#0b4a3c', '#dcc08a'], ['lavender', 'Lavender and plum', '#4b2a78', '#cdbbea'], ['bright', 'Bright festival', '#f7569b', '#f7b021']];
-export const HUE = { rings: 'c1', earrings: 'c2', necklaces: 'c3', bracelets: 'c4', bangles: 'c5', anklets: 'c6', 'nose-pins': 'c1', 'toe-rings': 'c4', mangalsutra: 'c5', mens: 'c7' };
-const paintOf = h => `style="--c:var(--${h});--on:var(--${h.replace('c', 'o')})"`;
+export const paintOf = h => `style="--c:var(--${h});--on:var(--${h.replace('c', 'o')})"`;
 export const WEAR = [['work', 'Work', 'c5', 'office'], ['daily', 'Every day', 'c1', 'day'], ['party', 'Party', 'c3', 'party'], ['festive', 'Festive', 'c4', 'festive']];
 // ---- pages. c = {products, s, href, root, bag, saved, me, ui}
 const src = (c, p) => /^(https?:|data:image\/)/.test(p) ? p : c.root + p;
 const pcs = n => `${n} ${n === 1 ? 'piece' : 'pieces'}`;
 const heart = (c, p) => { const on = c.saved?.includes(p.slug); return `<button class="heart" data-do="save" data-slug="${p.slug}" aria-pressed="${!!on}" aria-label="${on ? 'Remove' : 'Save'} ${esc(p.name)}">${icon.heart}</button>`; };
-export const card = (c, p) => `<article class="card" ${paintOf(HUE[p.cat] || 'c1')}><a href="${c.href('p-' + p.slug)}"><img src="${esc(src(c, p.img))}" alt="" width="900" height="900" loading="lazy"><span class="nm">${esc(p.name)}</span><span class="pr">${inr(price(p))}</span>${p.stock < 1 ? '<b class="tag">Sold out</b>' : p.stock < 3 ? `<b class="tag">Only ${p.stock} left</b>` : ''}</a>${heart(c, p)}${p.stock > 0 ? `<button class="plus" data-do="quick" data-slug="${p.slug}" aria-label="Add ${esc(p.name)} to bag">${icon.plus}</button>` : ''}</article>`;
+export const card = (c, p) => `<article class="card" ${paintOf(hueOf(c.s, p.cat))}><a href="${c.href('p-' + p.slug)}"><img src="${esc(src(c, p.img))}" alt="" width="900" height="900" loading="lazy"><span class="nm">${esc(p.name)}</span><span class="pr">${inr(price(p))}</span>${p.stock < 1 ? '<b class="tag">Sold out</b>' : p.stock < 3 ? `<b class="tag">Only ${p.stock} left</b>` : ''}</a>${heart(c, p)}${p.stock > 0 ? `<button class="plus" data-do="quick" data-slug="${p.slug}" aria-label="Add ${esc(p.name)} to bag">${icon.plus}</button>` : ''}</article>`;
 const grid = (c, l) => `<div class="mosaic">${l.map(p => card(c, p)).join('')}</div>`;
 const rail = (c, l) => `<div class="rail scroll" tabindex="0" role="group" aria-label="Scroll sideways for more">${l.map(p => card(c, p)).join('')}</div>`;
 export const BANDS = [['Under ₹1,000', 0, 999], ['₹1,000 to ₹2,000', 1000, 2000], ['₹2,000 to ₹3,000', 2001, 3000], ['Above ₹3,000', 3001, 1e9]];
 const when = iso => new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 const live = c => c.products.filter(p => p.live);
-export function find(l, q) {
+export function find(l, q, s) {
   const words = String(q || '').toLowerCase().trim().split(/\s+/).filter(Boolean).map(w => w.replace(/s$/, ''));
-  return l.filter(p => { const t = `${p.name} ${catName(p.cat)} ${p.stone} ${p.finish} ${p.desc} ${p.tags.join(' ')} ${p.cat === 'anklets' ? 'payal' : ''} ${p.cat === 'toe-rings' ? 'bichiya bichhiya' : ''} ${p.cat === 'mens' ? 'men gents' : ''}`.toLowerCase(); return words.every(w => t.includes(w)); });
+  return l.filter(p => { const t = `${p.name} ${catName(s, p.cat)} ${p.stone} ${p.finish} ${p.desc} ${p.tags.join(' ')} ${p.cat === 'anklets' ? 'payal' : ''} ${p.cat === 'toe-rings' ? 'bichiya bichhiya' : ''} ${p.cat === 'mens' ? 'men gents' : ''}`.toLowerCase(); return words.every(w => t.includes(w)); });
 }
 export function header(c) {
   const n = c.bag.reduce((a, b) => a + b.qty, 0), r = c.route, on = (x, y = r === x) => y ? ' aria-current="page"' : '', bagIcon = `${icon.bag}${n ? `<i>${n}</i>` : ''}`, bagName = `aria-label="Bag, ${pcs(n)}"`;
   return `${c.demo ? `<div class="bar"><span>Preview only</span><span role="group" aria-label="Colours">Colours ${THEMES.filter(x => x[4]).map(([k, n, a, b]) => `<button data-do="look" data-k="${k}" aria-label="${n}" title="${n}" aria-pressed="${(c.s.theme || 'light') === k}" style="background:linear-gradient(135deg,${a} 50%,${b} 50%)"></button>`).join('')}</span></div>` : ''}
 <header class="top"><a class="skip" href="#main" data-do="skip">Skip to the page</a><a class="logo" href="${c.href('home')}"><img src="${c.root}img/logo.png" alt="" width="240" height="236">Ajay 925</a>
-<nav class="links" aria-label="Shop"><a href="${c.href('all')}"${on('all')}>Shop all</a><a href="${c.href('gifts')}"${on('gifts')}>Gifts</a><a href="${c.href('c-mens')}"${on('c-mens')}>Men</a><a href="${c.href('track')}"${on('track')}>Track order</a></nav>
+<nav class="links" aria-label="Shop"><a href="${c.href('all')}"${on('all')}>Shop all</a><a href="${c.href('gifts')}"${on('gifts')}>Gifts</a>${catOf(c.s, 'mens') ? `<a href="${c.href('c-mens')}"${on('c-mens')}>${esc(short(c.s, 'mens'))}</a>` : ''}<a href="${c.href('track')}"${on('track')}>Track order</a></nav>
 <nav class="me" aria-label="Your things"><a href="${c.href('search')}" aria-label="Search">${icon.search}</a><a class="wide-only" href="${c.href('saved')}" aria-label="Saved, ${pcs(c.saved?.length || 0)}">${icon.heart}</a><a href="${c.href('account')}" aria-label="Account and orders">${icon.user}</a><a href="${c.href('bag')}" ${bagName}>${bagIcon}</a></nav></header>
 ${/^(p-|checkout|manager|bag|done)/.test(r) ? '' : `<nav class="dock" aria-label="Main">${[['home', 'Home', icon.home], ['all', 'Shop', icon.grid], ['gifts', 'Gifts', icon.gift], ['saved', 'Saved', icon.heart], ['bag', 'Bag', bagIcon]].map(([k, t, i]) => `<a href="${c.href(k)}"${on(k, r === k || k === 'all' && /^[cw]-/.test(r))}>${i}<span>${t}</span></a>`).join('')}</nav>`}`;
 }
@@ -79,17 +96,18 @@ export function footer(c) {
 <nav aria-label="Policies"><h2>Policies</h2><a href="${c.href('info-privacy')}">Privacy</a><a href="${c.href('info-terms')}">Terms of sale</a><a href="${c.href('info-contact')}">Contact and complaints</a>${c.demo ? `<a href="${c.href('manager')}">Shop manager</a>` : ''}</nav>
 <dl><h2>Shop details</h2>${row('Phone', s.phone)}${row('Email', s.email)}${row('GSTIN', s.gstin)}${row('Grievance officer', s.officer)}</dl></div>${MARK}</footer>`;
 }
-const chips = c => `<nav class="chips cats scroll" aria-label="Categories"><a href="${c.href('all')}"${c.route === 'all' ? ' aria-current="page"' : ''}>All</a>${CATS.map(([id, nm]) => `<a href="${c.href('c-' + id)}" ${paintOf(HUE[id])}${c.route === 'c-' + id ? ' aria-current="page"' : ''}>${nm}</a>`).join('')}</nav>`;
+const chips = c => `<nav class="chips cats scroll" aria-label="Categories"><a href="${c.href('all')}"${c.route === 'all' ? ' aria-current="page"' : ''}>All</a>${cats(c.s).map(x => `<a href="${c.href('c-' + x.id)}" ${paintOf(x.hue)}${c.route === 'c-' + x.id ? ' aria-current="page"' : ''}>${esc(x.name)}</a>`).join('')}</nav>`;
+export const tile = (c, x, shape, href) => `<a class="${shape}${isPhoto(x.img) ? ' photo' : ''}"${href ? ` href="${href}"` : ''} ${paintOf(x.hue)}><img src="${esc(src(c, x.img))}" alt="" width="900" height="900" loading="lazy"><span>${esc(x.name)}</span></a>`;
 export const views = {
   home(c) {
     const l = live(c), s = c.s, P = p => price(p), gifts = l.filter(p => p.tags.includes(s.seasonTag)).slice(0, 10), fresh = l.filter(p => p.tags.includes('new') && !gifts.includes(p)).slice(0, 8), turn = l.find(p => p.spin), top = Math.max(1000, Math.ceil(Math.max(0, ...l.map(P)) / 500) * 500), max = Math.min(+c.ui.budget || 2000, top), fit = l.filter(p => P(p) <= max && p.stock > 0).sort((a, b) => P(b) - P(a));
     const facts = ['925 sterling silver', 'Every price includes GST', `Free delivery from ${inr(s.freeAbove)}`, `Cash on delivery up to ${inr(s.codLimit)}`, 'Broken or wrong piece? We replace or refund it'], run = facts.map(x => `<span>${x}</span>`).join('');
-    const dot = (id, t, x, y, k) => `<a class="dot ${k}" href="${c.href('c-' + id)}" style="left:${x}%;top:${y}%">${t}</a>`;
+    const dot = (id, x, y, k) => catOf(s, id) ? `<a class="dot ${k}" href="${c.href('c-' + id)}" style="left:${x}%;top:${y}%">${esc(short(s, id))}</a>` : '', all = cats(s), shape = tiles(all.length);
     return `<section class="hero"><div class="nine"><img src="${c.root}img/chrome-925.webp" alt="925 in polished silver" width="1600" height="631" fetchpriority="high"></div>
-<div class="her"><div><img src="${c.root}img/look-party.webp" alt="Smiling woman in a black dress wearing silver earrings, necklace, ring and bracelet" width="867" height="1509" fetchpriority="high">${dot('earrings', 'Earrings', 32, 36, 'l')}${dot('necklaces', 'Necklaces', 55, 61.5, 'b')}${dot('rings', 'Rings', 72, 48, 'r')}</div></div>
+<div class="her"><div><img src="${c.root}img/look-party.webp" alt="Smiling woman in a black dress wearing silver earrings, necklace, ring and bracelet" width="867" height="1509" fetchpriority="high">${dot('earrings', 32, 36, 'l')}${dot('necklaces', 55, 61.5, 'b')}${dot('rings', 72, 48, 'r')}</div></div>
 <div class="say"><h1>Silver, worn your way</h1><p>Earrings, payal, mangalsutra and more from Ajay Jewellers, Ranchi. Delivered across India.</p><p class="cta"><a class="btn" href="${c.href('all')}">Shop all silver</a><a class="btn ghost" href="${c.href('gifts')}">${esc(s.seasonTitle)}</a></p></div></section>
 <div class="ticker"><div>${run}</div><div aria-hidden="true">${run}</div></div>
-<section><h2 class="h">Pick your piece</h2><div class="cover">${CATS.map(([id, nm, im]) => `<a class="t-${id}" href="${c.href('c-' + id)}" ${paintOf(HUE[id])}><img src="${c.root}img/${im}.webp" alt="" width="900" height="900" loading="lazy"><span>${nm}</span></a>`).join('')}</div></section>
+${all.length ? `<section><h2 class="h">Pick your piece</h2><div class="cover${all.length % 2 ? '' : ' even'}">${all.map((x, i) => tile(c, x, shape[i], c.href('c-' + x.id))).join('')}</div></section>` : ''}
 <section><h2 class="h">What are you wearing it for?</h2><div class="looks scroll">${WEAR.map(([k, nm, h, im]) => `<a${/office|festive/.test(im) ? ' class="fill"' : ''} href="${c.href('w-' + k)}" ${paintOf(h)}><b>${nm}</b><img src="${c.root}img/look-${im}.webp" alt="" width="867" height="1509" loading="lazy"><span class="pill">${pcs(l.filter(p => p.tags.includes(k)).length)}</span></a>`).join('')}</div></section>
 ${l.length ? `<section class="budget"><div class="wrap"><h2><label for="budget">How much would you like to spend?</label></h2><p class="sum-up" aria-live="polite">Up to ${inr(max)}</p><input type="range" id="budget" min="400" max="${top}" step="100" value="${max}" style="--at:${((max - 400) / (top - 400) * 100).toFixed(1)}%"><p>${fit.length ? `${pcs(fit.length)}, highest price first` : 'Nothing at this price yet. Slide to the right.'}</p></div>${rail(c, fit.slice(0, 14))}</section>` : ''}
 ${turn ? `<section class="spin" ${paintOf('c2')}><div class="turner" data-live data-sheet="${esc(src(c, turn.spin))}" role="img" aria-label="${esc(turn.name)}, turning"></div><div class="txt"><h2>Drag to turn it</h2><p>${esc(turn.name)}. ${esc(turn.desc)}</p><p class="price">${inr(P(turn))}</p><label class="vh" for="turn">Turn the ring</label><input type="range" id="turn" min="0" max="35" step="1"><p><a class="btn on" href="${c.href('p-' + turn.slug)}">See this piece</a></p></div></section>` : ''}
@@ -101,13 +119,13 @@ ${fresh.length ? `<section><div class="h"><h2>New in</h2><a href="${c.href('all'
     let l = base; const b = BANDS[u.band]; if (b) l = l.filter(p => P(p) >= b[1] && P(p) <= b[2]);
     if (u.stone) l = l.filter(p => u.stone === 'plain' ? p.stone === 'No stone' : p.stone !== 'No stone');
     if (u.sort === 'low') l = [...l].sort((x, y) => P(x) - P(y)); if (u.sort === 'high') l = [...l].sort((x, y) => P(y) - P(x)); if (!u.sort) l = [...l].sort((x, y) => (y.stock > 0) - (x.stock > 0));
-    const title = r === 'all' ? 'All silver' : r === 'gifts' ? esc(c.s.seasonTitle) : w ? w[1] : catName(r.slice(2)), hue = r === 'all' ? 'c1' : r === 'gifts' ? 'c2' : w ? w[2] : HUE[r.slice(2)], opt = (v, t, cur) => `<option value="${v}"${String(cur ?? '') === String(v) ? ' selected' : ''}>${t}</option>`;
+    const title = r === 'all' ? 'All silver' : r === 'gifts' ? esc(c.s.seasonTitle) : w ? w[1] : esc(catName(c.s, r.slice(2))), hue = r === 'all' ? 'c1' : r === 'gifts' ? 'c2' : w ? w[2] : hueOf(c.s, r.slice(2)), opt = (v, t, cur) => `<option value="${v}"${String(cur ?? '') === String(v) ? ' selected' : ''}>${t}</option>`;
     return `<section class="band${w ? ' worn' : ''}" ${paintOf(hue)}><h1>${title}</h1><p role="status">${pcs(l.length)}</p>${w ? `<img src="${c.root}img/look-${w[3]}.webp" alt="" width="867" height="1509">` : ''}</section>${chips(c)}
 <div class="tools"><label>Price<select id="f-band">${opt('', 'Any price', u.band)}${BANDS.map((x, i) => opt(i, x[0], u.band)).join('')}</select></label><label>Stones<select id="f-stone">${opt('', 'Any', u.stone)}${opt('set', 'With stones', u.stone)}${opt('plain', 'Plain silver', u.stone)}</select></label><label>Sort<select id="f-sort">${opt('', 'Featured', u.sort)}${opt('low', 'Low to high', u.sort)}${opt('high', 'High to low', u.sort)}</select></label></div>
 ${l.length ? grid(c, l) : base.length ? `<div class="none"><p>Nothing at that price. Try another filter.</p><button class="btn" data-do="clear">Clear filters</button></div>` : '<div class="none"><p>New pieces are coming soon.</p></div>'}`;
   },
   search(c) {
-    const q = c.ui.q || '', l = q.trim() ? find(live(c), q) : [];
+    const q = c.ui.q || '', l = q.trim() ? find(live(c), q, c.s) : [];
     return `<section class="wrap seek"><h1 class="vh">Search</h1><form id="find" role="search"><label class="vh" for="q">Search silver jewellery</label><input id="q" type="search" placeholder="Search silver" value="${esc(q)}" autocomplete="off" enterkeyhint="search"></form>
 <div class="chips">${['Payal', 'Jhumka', 'Mangalsutra', 'Heart', 'Infinity', 'Gift', 'Men'].map(x => `<button data-do="word" data-w="${x}">${x}</button>`).join('')}</div><p role="status">${q.trim() ? l.length ? pcs(l.length) : `No match for “${esc(q)}”. Try payal, heart or ring.` : ''}</p></section>${l.length ? grid(c, l) : ''}`;
   },
@@ -118,14 +136,14 @@ ${l.length ? grid(c, l) : base.length ? `<div class="none"><p>Nothing at that pr
   product(c) {
     const p = live(c).find(x => x.slug === c.route.slice(2)); if (!p) return views.missing(c);
     const opts = sizes(p), more = live(c).filter(x => x.cat === p.cat && x !== p).slice(0, 4), row = (k, t) => t ? `<div><dt>${k}</dt><dd>${esc(t)}</dd></div>` : '';
-    return `<article class="pdp" ${paintOf(HUE[p.cat])}><div class="shot"><img src="${esc(src(c, p.img))}" alt="${esc(p.name)} in 925 silver" width="900" height="900">${heart(c, p)}</div>
-<div class="buy"><p class="crumb"><a href="${c.href('c-' + p.cat)}">${catName(p.cat)}</a></p><h1>${esc(p.name)}</h1><p class="price">${inr(price(p))}</p><p class="sub">Includes GST</p>
+    return `<article class="pdp" ${paintOf(hueOf(c.s, p.cat))}><div class="shot"><img src="${esc(src(c, p.img))}" alt="${esc(p.name)} in 925 silver" width="900" height="900">${heart(c, p)}</div>
+<div class="buy"><p class="crumb"><a href="${c.href('c-' + p.cat)}">${esc(catName(c.s, p.cat))}</a></p><h1>${esc(p.name)}</h1><p class="price">${inr(price(p))}</p><p class="sub">Includes GST</p>
 <p>${esc(p.desc)}</p>${beads(c, p, 'size', c.ui.size)}
 ${p.stock > 0 ? `<div class="act"><button class="btn" data-do="add" data-slug="${p.slug}">Add to bag</button><button class="btn ghost" data-do="buy" data-slug="${p.slug}">Buy now</button></div>${p.stock < 3 ? `<p class="low">Only ${p.stock} left</p>` : ''}` : '<p class="low">Sold out for now</p>'}
 <form id="pinform" class="pin"><label for="pin">Check delivery to your PIN code</label><div><input id="pin" inputmode="numeric" maxlength="6" placeholder="834001" value="${esc(c.ui.pin || '')}"><button class="btn ghost">Check</button></div><p role="status" id="pinmsg">${esc(c.ui.pinmsg || '')}</p></form>
-<dl class="facts">${row('Silver', '925 sterling (92.5% pure)')}${row('Net weight', p.weight ? p.weight + ' g, approximate' : '')}${row('Stone', p.stone)}${row('Finish', p.finish)}${row('Size', opts.length ? '' : p.size)}${row('Made in', c.s.origin)}${row('Item code', p.sku)}</dl>
+<dl class="facts">${row('Silver', '925 sterling (92.5% pure)')}${row('Net weight', p.weight ? p.weight + ' g, approximate' : '')}${row('Stone', p.stone)}${row('Finish', p.finish)}${row(sizeName(p.size), opts.length ? '' : p.size)}${row('Made in', c.s.origin)}${row('Item code', p.sku)}</dl>
 <p class="note">Arrived broken, faulty or wrong? Tell us within 48 hours and we will replace or refund it. <a href="${c.href('info-returns')}">Returns policy</a></p></div></article>
-${more.length ? `<section><h2 class="h">More ${catName(p.cat).toLowerCase()}</h2>${grid(c, more)}</section>` : ''}`;
+${more.length ? `<section><h2 class="h">More ${esc(catName(c.s, p.cat).toLowerCase())}</h2>${grid(c, more)}</section>` : ''}`;
   },
   bag(c) {
     const q = quote(c.bag, c.products, c.s);
@@ -165,8 +183,8 @@ ${sums(c, q, `<button class="btn" data-do="place"${c.me && !u.busy && !q.errors.
   },
   missing: c => `<section class="wrap none"><h1>We could not find that page</h1><p>The piece may have sold out or moved.</p><a class="btn" href="${c.href('all')}">Shop all silver</a></section>`,
 };
-const beads = (c, p, name, cur) => { const o = sizes(p); return o.length ? `<fieldset class="sz"><legend>Size</legend>${o.map((x, i) => `<label><input type="radio" name="${name}" value="${esc(x)}" id="${name}-${i}"${cur === x ? ' checked' : ''}><span>${esc(x.replace(/^US /, ''))}</span></label>`).join('')}${/^US /.test(o[0]) ? '<small>US sizes</small>' : ''}</fieldset>` : ''; };
-const sheet = c => { const p = c.ui.sheet && live(c).find(x => x.slug === c.ui.sheet); return p ? `<div class="veil" data-do="shutsheet"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="Choose a size" ${paintOf(HUE[p.cat])}><img src="${esc(src(c, p.img))}" alt="" width="900" height="900"><div><h2>${esc(p.name)}</h2><p class="price">${inr(price(p))}</p>${beads(c, p, 'pick', c.ui.pick)}<button class="btn on" data-do="pickadd" data-slug="${p.slug}"${c.ui.pick ? '' : ' disabled'}>${c.ui.pick ? 'Add to bag' : 'Choose a size'}</button></div><button class="heart" data-do="shutsheet" aria-label="Close">${icon.shut}</button></div>` : ''; };
+const beads = (c, p, name, cur) => { const o = sizes(p); return o.length ? `<fieldset class="sz"><legend>${sizeName(p.size)}</legend>${o.map((x, i) => `<label><input type="radio" name="${name}" value="${esc(x)}" id="${name}-${i}"${cur === x ? ' checked' : ''}><span>${esc(x)}</span></label>`).join('')}</fieldset>${name === 'size' && kindOf(p.size) === 'ring' ? `<details class="guide"><summary>Find your ring size</summary><p>Take a ring that fits you. Measure straight across the inside, in millimetres, and pick the nearest size.</p><ul>${seq(6, 28).map(n => `<li><b>${n}</b> ${across(n)} mm</li>`).join('')}</ul></details>` : ''}` : ''; };
+const sheet = c => { const p = c.ui.sheet && live(c).find(x => x.slug === c.ui.sheet); return p ? `<div class="veil" data-do="shutsheet"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="Choose a size" ${paintOf(hueOf(c.s, p.cat))}><img src="${esc(src(c, p.img))}" alt="" width="900" height="900"><div><h2>${esc(p.name)}</h2><p class="price">${inr(price(p))}</p>${beads(c, p, 'pick', c.ui.pick)}<button class="btn on" data-do="pickadd" data-slug="${p.slug}"${c.ui.pick ? '' : ' disabled'}>${c.ui.pick ? 'Add to bag' : 'Choose a size'}</button></div><button class="heart" data-do="shutsheet" aria-label="Close">${icon.shut}</button></div>` : ''; };
 const sums = (c, q, btn) => `<aside class="sum"><h2>Order total</h2><p><span>${(n => `${n} ${n === 1 ? 'piece' : 'pieces'}`)(q.lines.reduce((a, l) => a + l.qty, 0))}</span><b>${inr(q.sub)}</b></p><p><span>Delivery</span><b>${q.ship ? inr(q.ship) : 'Free'}</b></p><p class="tot"><span>Total, with GST</span><b>${inr(q.total)}</b></p>${q.errors.concat(c.ui.err || []).map(x => `<p class="err" role="alert">${esc(x)}</p>`).join('')}${btn}</aside>`;
 const signin = (c, t, d) => { const u = c.ui; return `<fieldset><legend>${t}</legend>${c.me ? `<p class="ok">${esc(c.me)} is verified.</p>` : `<p>${d}</p><form id="otpform" class="otp"><label class="fld" for="ph">10-digit mobile number<input id="ph" inputmode="tel" autocomplete="tel-national" maxlength="14" value="${esc(u.ph || '')}"${u.sent ? ' readonly' : ''}></label>${u.sent ? '<label class="fld" for="otp">Code from the SMS<input id="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></label>' : ''}<button class="btn">${u.sent ? 'Verify' : 'Send code'}</button>${u.sent ? '<button type="button" class="lnk" data-do="renum">Change number</button>' : ''}</form><p role="status" class="${u.otperr ? 'err' : 'sub'}">${esc(u.otperr || u.otpmsg || '')}</p>`}</fieldset>`; };
 export const order = (c, o) => { const steps = ['placed', 'packed', 'shipped', 'delivered'], at = steps.indexOf(o.status); return `<div class="ord"><p><b>${esc(o.no)}</b><span>${when(o.at)}</span></p>${at >= 0 ? `<ol class="steps">${steps.map((x, i) => `<li${i <= at ? ' class="on"' : ''}>${STATUS[x]}</li>`).join('')}</ol>` : `<p class="low">${STATUS[o.status]}</p>`}${o.awb ? `<p>${o.courier ? esc(o.courier) + ', tracking' : 'Tracking'} number <b>${esc(o.awb)}</b></p>` : ''}<ul>${o.lines.map(l => `<li>${esc(l.name)}${l.size ? ', ' + esc(l.size) : ''} × ${l.qty}<b>${inr(l.unit * l.qty)}</b></li>`).join('')}</ul><p><span>${o.pay === 'cod' ? 'Cash on delivery' : o.status === 'pending' ? 'Not paid yet' : 'Paid online'}</span><b>${inr(o.total)}</b></p>${o.issue ? `<p class="ok">You reported a problem on ${when(o.issue.at)}. ${o.issue.closed ? 'The shop has settled it.' : 'The shop will reply within 48 hours.'}</p>` : c.me && canReport(o) ? `<details class="rep"><summary>Report a broken or wrong piece</summary><form data-form="issue" data-no="${esc(o.no)}"><label class="fld" for="is-${esc(o.no)}">What is wrong?<textarea id="is-${esc(o.no)}" rows="3" maxlength="600"></textarea></label><button class="btn">Send to the shop</button></form></details>` : ''}</div>`; };
@@ -178,6 +196,6 @@ export function render(c) {
 export function meta(c) {
   const r = c.route, p = r.startsWith('p-') && c.products.find(x => x.slug === r.slice(2) && x.live);
   if (p) return { title: `${p.name} in 925 silver | Ajay 925`, desc: `${p.desc} ${p.weight ? p.weight + ' g ' : ''}925 sterling silver, ${inr(price(p))} with GST.`, img: /\.webp$/.test(p.img) ? 'img/share.jpg' : p.img, p };
-  const t = r.startsWith('c-') ? catName(r.slice(2)) : r.startsWith('w-') ? `${WEAR.find(x => x[0] === r.slice(2))?.[1] || ''} jewellery` : { search: 'Search', saved: 'Saved', all: 'All silver', gifts: c.s.seasonTitle, bag: 'Your bag', checkout: 'Checkout', account: 'Your orders', track: 'Track an order' }[r] || (r.startsWith('info-') ? 'Help' : '');
+  const t = r.startsWith('c-') ? catName(c.s, r.slice(2)) : r.startsWith('w-') ? `${WEAR.find(x => x[0] === r.slice(2))?.[1] || ''} jewellery` : { search: 'Search', saved: 'Saved', all: 'All silver', gifts: c.s.seasonTitle, bag: 'Your bag', checkout: 'Checkout', account: 'Your orders', track: 'Track an order' }[r] || (r.startsWith('info-') ? 'Help' : '');
   return { title: t ? `${t} | Ajay 925 sterling silver` : 'Ajay 925 sterling silver jewellery, Ranchi', desc: 'Sterling silver earrings, rings, payal, mangalsutra and men’s silver from Ajay Jewellers, Ranchi. Cash on delivery, UPI and cards.', img: 'img/share.jpg' };
 }
